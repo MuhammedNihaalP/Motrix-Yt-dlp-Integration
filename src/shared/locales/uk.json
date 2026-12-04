@@ -2724,6 +2724,11 @@
         "torrentAssociationMacDesc": "У Finder клацніть правою кнопкою будь-який файл .torrent → Досьє → Відкрити програмою → виберіть Motrix → Застосувати до всіх…",
         "torrentFiles": "Файли .torrent",
         "viewLinuxInstructions": "Переглянути кроки налаштування"
+      },
+      "ytdlp": {
+        "pathLabel": "yt-dlp path",
+        "pathPlaceholder": "C:\\tools\\yt-dlp.exe",
+        "pathHint": "Full path to your yt-dlp.exe. Used by the yt-dlp tab in New Task."
       }
     },
     "network": {
@@ -2990,7 +2995,30 @@
       "userAgent": "User-Agent",
       "validUrlCount": "Коректні: {{count}}",
       "selectNasTorrent": "Choose a torrent from the NAS",
-      "fnosAuthorizationPopupBlocked": "Дозвольте спливні вікна для цього сайту й виберіть теку ще раз."
+      "fnosAuthorizationPopupBlocked": "Дозвольте спливні вікна для цього сайту й виберіть теку ще раз.",
+      "ytdlp": {
+        "tab": "Yt-dlp",
+        "linkPlaceholder": "Paste a video link",
+        "search": "Search",
+        "searching": "Searching…",
+        "errors": {
+          "noPath": "Set the yt-dlp path first: Settings > Integration.",
+          "notFound": "yt-dlp was not found at the path you set.",
+          "badUrl": "Only http and https links work here.",
+          "timeout": "yt-dlp took too long. Try again.",
+          "failed": "yt-dlp could not read this link.",
+          "expired": "This search is too old. Please search again."
+        },
+        "columns": {
+          "quality": "Quality",
+          "codec": "Codec",
+          "size": "Size"
+        },
+        "select": "Select",
+        "switchCodec": "Switch between mp4 and webm",
+        "audioOnly": "Audio only",
+        "bestAvailable": "Best available"
+      }
     },
     "detail": {
       "peers": "Піри: {{count}}",

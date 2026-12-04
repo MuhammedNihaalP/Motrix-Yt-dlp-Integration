@@ -17,7 +17,11 @@ interface Aria2Rpc {
   tellStatus(
     gid: string,
     keys?: string[]
-  ): Promise<{ completedLength?: string; totalLength?: string }>
+  ): Promise<{
+    completedLength?: string
+    totalLength?: string
+    connections?: string
+  }>
   onDownloadComplete(handler: (event: Aria2Event) => void): void
   onDownloadError(handler: (event: Aria2Event) => void): void
 }
@@ -89,6 +93,8 @@ export class Aria2SegmentClient implements SegmentAria2 {
     if (opts['retry-wait'] !== undefined) {
       options['retry-wait'] = String(opts['retry-wait'])
     }
+    options['min-split-size'] = '1M'
+    options['lowest-speed-limit'] = '100K'
     const gid = await this.rpc.addUri(uris, options)
     this.active.add(gid)
     return gid
@@ -101,20 +107,28 @@ export class Aria2SegmentClient implements SegmentAria2 {
    * gid, or when a field is absent / non-numeric — callers treat null as "no
    * byte info for this gid this tick" and simply skip it.
    */
-  async tellStatus(
-    gid: string
-  ): Promise<{ completedLength: number; totalLength: number } | null> {
+  async tellStatus(gid: string): Promise<{
+    completedLength: number
+    totalLength: number
+    connections?: number
+  } | null> {
     try {
       const raw = await this.rpc.tellStatus(gid, [
         'completedLength',
         'totalLength',
+        'connections',
       ])
       const completedLength = Number(raw.completedLength)
       const totalLength = Number(raw.totalLength)
       if (!Number.isFinite(completedLength) || !Number.isFinite(totalLength)) {
         return null
       }
-      return { completedLength, totalLength }
+      const connections = Number(raw.connections)
+      return {
+        completedLength,
+        totalLength,
+        ...(Number.isFinite(connections) ? { connections } : {}),
+      }
     } catch {
       return null
     }

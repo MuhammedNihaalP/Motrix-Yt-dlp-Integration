@@ -82,6 +82,16 @@ export function getOutputSize(task: DownloadTask): number | null {
   return task.mediaProgress?.outputBytes ?? null
 }
 
+/** One total size for the table, the sort and the inspector. */
+export function getTotalSize(task: DownloadTask): number | null {
+  if (!isMediaTask(task)) return task.sizeWhenDone
+  return (
+    task.mediaProgress?.outputBytes ??
+    task.mediaProgress?.download.totalBytes ??
+    null
+  )
+}
+
 const PHASE_ORDER: Record<MediaPhase, number> = {
   preparing: 0,
   downloading: 1,

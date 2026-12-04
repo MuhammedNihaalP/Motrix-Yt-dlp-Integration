@@ -1185,7 +1185,30 @@
       "undoCorrection": "Cofnij poprawkę adresu URL",
       "submissionUnconfirmed": "Wynik nie został potwierdzony. Ponowna próba sprawdzi pierwotne żądanie przed utworzeniem kolejnego zadania.",
       "selectNasTorrent": "Choose a torrent from the NAS",
-      "fnosAuthorizationPopupBlocked": "Zezwól na wyskakujące okna tej witryny i ponownie wybierz folder."
+      "fnosAuthorizationPopupBlocked": "Zezwól na wyskakujące okna tej witryny i ponownie wybierz folder.",
+      "ytdlp": {
+        "tab": "Yt-dlp",
+        "linkPlaceholder": "Paste a video link",
+        "search": "Search",
+        "searching": "Searching…",
+        "errors": {
+          "noPath": "Set the yt-dlp path first: Settings > Integration.",
+          "notFound": "yt-dlp was not found at the path you set.",
+          "badUrl": "Only http and https links work here.",
+          "timeout": "yt-dlp took too long. Try again.",
+          "failed": "yt-dlp could not read this link.",
+          "expired": "This search is too old. Please search again."
+        },
+        "columns": {
+          "quality": "Quality",
+          "codec": "Codec",
+          "size": "Size"
+        },
+        "select": "Select",
+        "switchCodec": "Switch between mp4 and webm",
+        "audioOnly": "Audio only",
+        "bestAvailable": "Best available"
+      }
     },
     "detail": {
       "peers": "Peery: {{count}}",
@@ -2281,7 +2304,12 @@
           "io": "Operacja nie powiodła się. Sprawdź dostęp do dysku i wybierz Napraw."
         }
       },
-      "description": "Przeglądarki, aplikacje domyślne i narzędzia"
+      "description": "Przeglądarki, aplikacje domyślne i narzędzia",
+      "ytdlp": {
+        "pathLabel": "yt-dlp path",
+        "pathPlaceholder": "C:\\tools\\yt-dlp.exe",
+        "pathHint": "Full path to your yt-dlp.exe. Used by the yt-dlp tab in New Task."
+      }
     },
     "validation": {
       "rangeHint": "Zakres: {{min}}–{{max}}.",

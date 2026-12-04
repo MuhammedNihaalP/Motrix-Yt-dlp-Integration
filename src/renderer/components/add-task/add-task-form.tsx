@@ -33,6 +33,7 @@ import {
   usePlatformServices,
 } from '@renderer/platform/services'
 import { Commands } from '@shared/protocol/commands'
+import { hasYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import { Queries } from '@shared/protocol/queries'
 import {
   type AddTaskFormValues,
@@ -44,6 +45,7 @@ import {
   type TorrentBatchCreateResult,
   type TorrentQueueAdvanceResult,
 } from '@shared/schemas/add-task'
+import type { YtdlpDownloadResult } from '@shared/schemas/ytdlp'
 import {
   useCallback,
   useEffect,
@@ -83,6 +85,11 @@ import {
   type TorrentQueueUpdate,
   useExternalHydration,
 } from './use-external-hydration'
+import {
+  isYtdlpTab,
+  type YtdlpSelection,
+  YtdlpTabPanel,
+} from './ytdlp-tab-panel'
 
 interface AddTaskFormProps {
   /** Re-download forms use HTTP fields and create a separate task. */
@@ -172,6 +179,9 @@ export function AddTaskForm({
   const submissionInputs = useRef(initialSubmissionInputs)
   const [advancingTorrent, setAdvancingTorrent] = useState(false)
   const [batchSubmitting, setBatchSubmitting] = useState(false)
+  const [ytdlpSelection, setYtdlpSelection] = useState<YtdlpSelection | null>(
+    null
+  )
   const [torrentQueue, setTorrentQueue] = useState<TorrentQueueState | null>(
     null
   )
@@ -752,6 +762,42 @@ export function AddTaskForm({
     [active, completeConflict, duplicateConflict, platform]
   )
 
+  const submitYtdlp = useCallback(async () => {
+    if (!active || submitting || !ytdlpSelection) return
+    const saveDir = (form.getValues('saveDir') ?? '').trim()
+    if (!saveDir) return
+    setSubmitting(true)
+    try {
+      const result = (await transport.invoke(Commands.YtdlpDownload, {
+        searchId: ytdlpSelection.searchId,
+        mode: ytdlpSelection.mode,
+        rowIds: ytdlpSelection.rowIds,
+        saveDir,
+      })) as YtdlpDownloadResult
+      if (!result.ok) {
+        platform.notify('error', 'task.add.ytdlp.errors.expired')
+        return
+      }
+      if (result.started > 0) invalidateTaskList()
+      if (result.started > 0 && result.failed === 0) {
+        platform.notify('info', 'task.add.created')
+        if (result.firstTaskId) onSubmitSuccess?.(result.firstTaskId)
+      } else if (result.started > 0) {
+        platform.notify('warn', 'task.add.createdPartial', {
+          ok: result.started,
+          failed: result.failed,
+        })
+      } else {
+        platform.notify('error', 'task.add.createFailed')
+      }
+    } catch (error) {
+      console.error(error)
+      notifyTaskCreateFailure(platform.notify, taskCreateFailureReason(error))
+    } finally {
+      setSubmitting(false)
+    }
+  }, [active, submitting, ytdlpSelection, form, platform, onSubmitSuccess])
+
   // Submit only the focused form, never a draft underneath another dialog.
   useEffect(() => {
     if (!active) return
@@ -768,9 +814,14 @@ export function AddTaskForm({
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
         const values = form.getValues()
+        if (isYtdlpTab(values.tab)) {
+          void submitYtdlp()
+          return
+        }
         if (
           values.tab === 'links' &&
-          !parseUrlLines(values.urls).some((line) => line.valid)
+          (!parseUrlLines(values.urls).some((line) => line.valid) ||
+            hasYtdlpSourceLink(values.urls ?? ''))
         )
           return
         void form.handleSubmit(onSubmit)()
@@ -778,7 +829,7 @@ export function AddTaskForm({
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [active, form, onSubmit])
+  }, [active, form, onSubmit, submitYtdlp])
 
   return (
     <AddTaskLayoutProvider onAdvancedOpenChange={onAdvancedOpenChange}>
@@ -812,6 +863,7 @@ export function AddTaskForm({
               ) : (
                 <TabsSection
                   onTorrentFilesLoaded={handleLocalTorrentFilesLoaded}
+                  onYtdlpSelectionChange={setYtdlpSelection}
                 />
               )}
             </ScrollAreaContent>
@@ -834,7 +886,11 @@ export function AddTaskForm({
             }
             onCancel={() => void handleCancel()}
             onDownloadAll={handleDownloadAllTorrents}
-            onSubmit={() => void form.handleSubmit(onSubmit)()}
+            onSubmit={() => {
+              if (isYtdlpTab(form.getValues('tab'))) void submitYtdlp()
+              else void form.handleSubmit(onSubmit)()
+            }}
+            ytdlpReady={ytdlpSelection !== null}
             submitting={submitting || advancingTorrent || batchSubmitting}
             torrentQueue={torrentQueue}
           />
@@ -913,12 +969,15 @@ export function AddTaskForm({
 
 function TabsSection({
   onTorrentFilesLoaded,
+  onYtdlpSelectionChange,
 }: {
   onTorrentFilesLoaded: (files: ParsedTorrentFile[]) => void
+  onYtdlpSelectionChange: (selection: YtdlpSelection | null) => void
 }) {
   const { t } = useTranslation()
   const { setValue } = useFormContext<AddTaskFormValues>()
   const tab = useWatch<AddTaskFormValues, 'tab'>({ name: 'tab' })
+  const [ytdlpSearching, setYtdlpSearching] = useState(false)
   return (
     <Tabs
       value={tab ?? 'links'}
@@ -927,10 +986,18 @@ function TabsSection({
       }
       className="flex min-h-0 flex-1 flex-col"
     >
-      <TabsList className="shrink-0 bg-tab-background">
-        <TabsTrigger value="links">{t('task.add.links')}</TabsTrigger>
-        <TabsTrigger value="torrent">{t('task.add.torrent')}</TabsTrigger>
-      </TabsList>
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <TabsList className="bg-tab-background">
+          <TabsTrigger value="links">{t('task.add.links')}</TabsTrigger>
+          <TabsTrigger value="torrent">{t('task.add.torrent')}</TabsTrigger>
+          <TabsTrigger value="ytdlp">{t('task.add.ytdlp.tab')}</TabsTrigger>
+        </TabsList>
+        {ytdlpSearching && (
+          <span className="text-xs text-foreground">
+            {t('task.add.ytdlp.searching')}
+          </span>
+        )}
+      </div>
       <TabsContent
         value="links"
         keepMounted
@@ -945,6 +1012,16 @@ function TabsSection({
       >
         <TorrentTabPanel onFilesLoaded={onTorrentFilesLoaded} />
       </TabsContent>
+      <TabsContent
+        value="ytdlp"
+        keepMounted
+        className="mt-2 flex min-h-0 min-w-0 flex-1 data-hidden:hidden"
+      >
+        <YtdlpTabPanel
+          onSelectionChange={onYtdlpSelectionChange}
+          onSearchingChange={setYtdlpSearching}
+        />
+      </TabsContent>
     </Tabs>
   )
 }
@@ -956,6 +1033,7 @@ function FooterActionsBridge({
   onSubmit,
   submitting,
   torrentQueue,
+  ytdlpReady,
 }: {
   submitLabel?: string
   onCancel: () => void
@@ -963,6 +1041,7 @@ function FooterActionsBridge({
   onSubmit: () => void
   submitting: boolean
   torrentQueue: TorrentQueueState | null
+  ytdlpReady: boolean
 }) {
   const tab = useWatch<AddTaskFormValues, 'tab'>({ name: 'tab' })
   const urls = useWatch<AddTaskFormValues, 'urls'>({ name: 'urls' })
@@ -977,11 +1056,12 @@ function FooterActionsBridge({
   const hasSaveDir = Boolean((saveDir ?? '').trim())
   const inputLines = tab === 'links' ? parseUrlLines(urls ?? '') : []
   const validLinks = inputLines.filter((line) => line.valid).length
-  const canSubmit =
-    hasSaveDir &&
-    (tab === 'links'
-      ? validLinks > 0
-      : Boolean(torrentMeta) && (selectedFiles ?? []).length > 0)
+  let tabReady: boolean
+  if (isYtdlpTab(tab)) tabReady = ytdlpReady
+  else if (tab === 'links')
+    tabReady = validLinks > 0 && !hasYtdlpSourceLink(urls ?? '')
+  else tabReady = Boolean(torrentMeta) && (selectedFiles ?? []).length > 0
+  const canSubmit = hasSaveDir && tabReady
 
   return (
     <FooterActions

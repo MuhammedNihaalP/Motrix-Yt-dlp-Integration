@@ -45,4 +45,33 @@ export class MuxPipeline {
     }
     return this.deps.coordinator.submit(job)
   }
+
+  /** One audio stream only (the yt-dlp opus row). Sent as the video slot, no audio plan. */
+  async dispatchAudioOnly(input: {
+    taskId: string
+    saveDir: string
+    finalName: string
+    url: string
+    headers: Record<string, string>
+    durationSec?: number
+  }): Promise<{ taskId: string }> {
+    await this.deps.assertFfmpegAvailable?.()
+    const job: MediaJob = {
+      taskId: input.taskId,
+      kind: 'mux',
+      video: {
+        container: 'single',
+        segments: [{ url: input.url, index: 0 }],
+        isComplete: true,
+      },
+      headers: input.headers,
+      saveDir: input.saveDir,
+      finalName: ensureMediaExtension(input.finalName, 'mp4'),
+      sourceMeta: null,
+      ...(input.durationSec !== undefined
+        ? { durationSec: input.durationSec }
+        : {}),
+    }
+    return this.deps.coordinator.submit(job)
+  }
 }

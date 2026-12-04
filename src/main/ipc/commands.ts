@@ -98,8 +98,13 @@ import type { TorrentMetaStore } from '@core/task/torrent-meta-store'
 import { MagnetSelectionTimeout } from '@core/torrent/magnet-selection-timeout'
 import type { MagnetTracker } from '@core/torrent/magnet-tracker'
 import { swapMagnetMetadataForBt } from '@core/torrent/swap-magnet-metadata-for-bt'
+import { locateFfmpeg } from '@core/ffmpeg/ffmpeg-locator'
 import type { TorrentParser } from '@core/torrent/torrent-parser'
 import type { TrackerManager } from '@core/tracker'
+import { YtdlpDirectCoordinator } from '@core/ytdlp/ytdlp-direct-coordinator'
+import { startYtdlpDownloads } from '@core/ytdlp/ytdlp-download'
+import { searchYtdlp } from '@core/ytdlp/ytdlp-runner'
+import { getYtdlpSearch } from '@core/ytdlp/ytdlp-session-store'
 import type { NatManager } from '@motrix/nat'
 import nativeMessagingExtensions from '@shared/config/native-messaging-extensions.json'
 import { AppError, ErrorCode } from '@shared/errors'
@@ -138,6 +143,10 @@ import {
   taskTrackerEditSchema,
 } from '@shared/schemas/task-tracker'
 import {
+  ytdlpDownloadRequestSchema,
+  ytdlpSearchRequestSchema,
+} from '@shared/schemas/ytdlp'
+import {
   CLI_INSTALL_PACKAGE_MANAGERS,
   type CliInstallRequest,
 } from '@shared/types/cli-tool'
@@ -175,7 +184,11 @@ import { getPortableProfile } from '../platform/portable-profile'
 import type { createProtocolManager } from '../platform/protocol-manager'
 import { resolveWindowsDefaultAppsSettingsUrl } from '../platform/windows-default-apps'
 import { desktopOperationHandlers } from '../plugin/operation-commands'
-import { installManagedFfmpeg } from '../plugin/verified-ffmpeg-electron'
+import { resolveElectronFfmpegEnvPath } from '../plugin/ffmpeg-detect-electron'
+import {
+  installManagedFfmpeg,
+  resolveVerifiedFfmpeg,
+} from '../plugin/verified-ffmpeg-electron'
 import type { createMainProxyApplier } from '../proxy/wiring'
 import type { createRendererRecoveryRuntime } from '../window/renderer-recovery-runtime'
 import type { WindowManager } from '../window/window-manager'
@@ -715,6 +728,31 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
       return res.response === 1
     },
   })
+  const ytdlpDirect = new YtdlpDirectCoordinator({
+    taskManager: ctx.taskManager,
+    activityRecorder: ctx.activityRecorder,
+    persistTask: ctx.persistTask,
+    persistTaskWithOccurrence: ctx.persistTaskWithOccurrence,
+    occurrenceDispatcher: ctx.occurrenceDispatcher,
+    recordTransition: ctx.recordTransition,
+    runTaskMutation: ctx.runTaskMutation,
+    parentTaskCreated: ctx.parentTaskCreated,
+    publishTaskUpdate: ctx.publishTaskUpdate,
+    publishTaskUpdateNow: ctx.publishTaskUpdateNow,
+  })
+  process.once('exit', () => ytdlpDirect.stopAll())
+  const resolveYtdlpFfmpeg = async (): Promise<string | null> => {
+    const found = await locateFfmpeg(
+      {
+        manualPath: settingsManager.getMedia().ffmpegBinaryPath,
+        userDataBinariesDir: path.join(userDataDir, 'binaries'),
+        platform: process.platform,
+        envPath: resolveElectronFfmpegEnvPath(),
+      },
+      (candidate) => resolveVerifiedFfmpeg(userDataDir, candidate)
+    )
+    return found.binaryPath
+  }
   const saveDirPickersInFlight = new WeakSet<WebContents>()
 
   const directoryPreferences =
@@ -786,6 +824,94 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
           ctx.eventBus.emit(Events.FfmpegInstallStatusChanged, status)
         )
       return ctx.trackAsyncWork ? ctx.trackAsyncWork(operation) : operation()
+    },
+
+    [Commands.YtdlpSearch]: async (payload: unknown) => {
+      const { url } = ytdlpSearchRequestSchema.parse(payload)
+      return searchYtdlp(settingsManager.getMedia().ytdlpBinaryPath, url)
+    },
+
+    [Commands.YtdlpDownload]: async (payload: unknown) => {
+      const req = ytdlpDownloadRequestSchema.parse(payload)
+      const search = getYtdlpSearch(req.searchId)
+      if (!search) return { ok: false, reason: 'expired' }
+      await supervisor.waitUntilReady(ENGINE_READY_TIMEOUT_MS)
+      await waitForTasksReady?.()
+      const saveDir = await canonicalizeSaveDir(
+        req.saveDir || settingsManager.getApp().defaultSaveDir
+      )
+      const result = await startYtdlpDownloads(search, req.mode, req.rowIds, {
+        saveDir,
+        pickName: (dir, desired) => finalNamePicker.pick(dir, desired),
+        dispatch: async (adapted) => {
+          const mux = bridgeManager.current?.muxPipeline
+          if (!mux) {
+            throw new AppError(
+              ErrorCode.EngineFeatureUnavailable,
+              i18n.t('settings.integration.media.pipelineUnavailable')
+            )
+          }
+          try {
+            return await mux.dispatch(adapted)
+          } catch (error) {
+            if (
+              error instanceof BridgeReceiverError &&
+              error.code === 'unsupported-kind'
+            ) {
+              throw new AppError(
+                ErrorCode.EngineFeatureUnavailable,
+                i18n.t('settings.integration.media.ffmpegRequired')
+              )
+            }
+            throw error
+          }
+        },
+        dispatchAudio: async (job) => {
+          const mux = bridgeManager.current?.muxPipeline
+          if (!mux) {
+            throw new AppError(
+              ErrorCode.EngineFeatureUnavailable,
+              i18n.t('settings.integration.media.pipelineUnavailable')
+            )
+          }
+          try {
+            return await mux.dispatchAudioOnly(job)
+          } catch (error) {
+            if (
+              error instanceof BridgeReceiverError &&
+              error.code === 'unsupported-kind'
+            ) {
+              throw new AppError(
+                ErrorCode.EngineFeatureUnavailable,
+                i18n.t('settings.integration.media.ffmpegRequired')
+              )
+            }
+            throw error
+          }
+        },
+        dispatchDirect: async (job) => {
+          const ffmpegPath = await resolveYtdlpFfmpeg()
+          if (!ffmpegPath) {
+            throw new AppError(
+              ErrorCode.EngineFeatureUnavailable,
+              i18n.t('settings.integration.media.ffmpegRequired')
+            )
+          }
+          const exe = settingsManager
+            .getMedia()
+            .ytdlpBinaryPath.trim()
+            .replace(/^"(.*)"$/, '$1')
+          return ytdlpDirect.start({ ...job, exe, ffmpegPath })
+        },
+      })
+      // Nothing started: show the real reason (for example "ffmpeg required").
+      if (result.started === 0 && result.firstError) throw result.firstError
+      return {
+        ok: true,
+        started: result.started,
+        failed: result.failed,
+        firstTaskId: result.firstTaskId,
+      }
     },
 
     [Commands.ParseTorrent]: async ({ base64 }: { base64: string }) => {

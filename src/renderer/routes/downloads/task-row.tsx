@@ -5,7 +5,7 @@ import { formatDurationHMS } from '@renderer/lib/format'
 import { cn } from '@renderer/lib/utils'
 import type { DownloadTask } from '@shared/types/task'
 import { TaskStatus } from '@shared/types/task'
-import { getOutputSize } from '@shared/utils/media-progress'
+import { getTotalSize } from '@shared/utils/media-progress'
 import { memo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -49,7 +49,7 @@ function TaskRowBase({
 }: TaskRowProps) {
   const { formatBytes, formatSpeed } = useByteFormat()
   const { t, i18n } = useTranslation()
-  const outputSize = getOutputSize(task)
+  const totalSize = getTotalSize(task)
   const downloadSpeed = getTaskSpeed(task, 'downloadSpeed')
   const uploadSpeed = getTaskSpeed(task, 'uploadSpeed')
   const eta = getTaskEta(task)
@@ -88,7 +88,12 @@ function TaskRowBase({
         {extension && <span className="shrink-0">{extension}</span>}
       </span>
     ),
-    size: outputSize === null ? '—' : formatBytes(outputSize),
+    size:
+      totalSize === null ? (
+        <span className="block text-start">—</span>
+      ) : (
+        formatBytes(totalSize)
+      ),
     progress: <TaskProgress task={task} />,
     status: <StatusPill status={task.status} task={task} compact />,
     down: !isTaskSpeedApplicable(task, 'downloadSpeed')

@@ -1146,7 +1146,30 @@
       "undoCorrection": "復原 URL 修正",
       "submissionUnconfirmed": "結果尚未確認。再次提交時會先核對原請求，避免重複建立任務。",
       "selectNasTorrent": "從 NAS 選擇種子檔案",
-      "fnosAuthorizationPopupBlocked": "請允許此網站開啟彈出視窗，然後重新選擇資料夾。"
+      "fnosAuthorizationPopupBlocked": "請允許此網站開啟彈出視窗，然後重新選擇資料夾。",
+      "ytdlp": {
+        "tab": "Yt-dlp",
+        "linkPlaceholder": "Paste a video link",
+        "search": "Search",
+        "searching": "Searching…",
+        "errors": {
+          "noPath": "Set the yt-dlp path first: Settings > Integration.",
+          "notFound": "yt-dlp was not found at the path you set.",
+          "badUrl": "Only http and https links work here.",
+          "timeout": "yt-dlp took too long. Try again.",
+          "failed": "yt-dlp could not read this link.",
+          "expired": "This search is too old. Please search again."
+        },
+        "columns": {
+          "quality": "Quality",
+          "codec": "Codec",
+          "size": "Size"
+        },
+        "select": "Select",
+        "switchCodec": "Switch between mp4 and webm",
+        "audioOnly": "Audio only",
+        "bestAvailable": "Best available"
+      }
     },
     "detail": {
       "peers": "對等節點：{{count}}",
@@ -2236,7 +2259,12 @@
           "io": "操作失敗，請檢查磁碟存取權限後重試修復。"
         }
       },
-      "description": "瀏覽器、預設應用程式與工具"
+      "description": "瀏覽器、預設應用程式與工具",
+      "ytdlp": {
+        "pathLabel": "yt-dlp path",
+        "pathPlaceholder": "C:\\tools\\yt-dlp.exe",
+        "pathHint": "Full path to your yt-dlp.exe. Used by the yt-dlp tab in New Task."
+      }
     },
     "validation": {
       "rangeHint": "範圍：{{min}}–{{max}}。",

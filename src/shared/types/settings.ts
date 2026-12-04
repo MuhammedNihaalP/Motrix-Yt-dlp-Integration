@@ -305,6 +305,8 @@ export interface MediaSettings {
   ffmpegStagingMB: number
   // Hard timeout (seconds) for a single ffmpeg invocation.
   ffmpegOpTimeoutSec: number
+  // Path to user-provided yt-dlp binary; empty string means not set.
+  ytdlpBinaryPath: string
 }
 
 export interface ProxySettings {

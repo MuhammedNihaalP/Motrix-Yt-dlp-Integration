@@ -1,0 +1,246 @@
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import path from 'node:path'
+import type { YtdlpSearchResult } from '@shared/schemas/ytdlp'
+import {
+  buildAudioChoices,
+  buildVideoChoices,
+  type Choice,
+  type YtdlpInfo,
+} from './ytdlp-choices'
+import { buildDetails } from './ytdlp-details'
+import { saveYtdlpSearch } from './ytdlp-session-store'
+import { refineSizes } from './ytdlp-sizes'
+
+const SEARCH_TIMEOUT_MS = 30_000
+const MAX_OUTPUT_CHARS = 64 * 1024 * 1024
+
+// Text from outside (titles, errors) must not carry control characters.
+export function cleanText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  let out = ''
+  let lastWasBreak = false
+  for (const ch of String(value)) {
+    const c = ch.codePointAt(0) ?? 0
+    if (c === 0x0a || c === 0x0d || c === 0x09) {
+      if (!lastWasBreak) out += ' '
+      lastWasBreak = true
+      continue
+    }
+    lastWasBreak = false
+    const bad =
+      c <= 0x1f ||
+      (c >= 0x7f && c <= 0x9f) ||
+      c === 0x2028 ||
+      c === 0x2029 ||
+      c === 0x200e ||
+      c === 0x200f ||
+      (c >= 0x202a && c <= 0x202e) ||
+      (c >= 0x2066 && c <= 0x2069)
+    out += bad ? '?' : ch
+  }
+  return out
+}
+
+export function cleanYtDlpError(stderr: string): string {
+  const lines = stderr
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith('ERROR:'))
+  const last = lines.at(-1)
+  return last ? last.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '') : ''
+}
+
+export function isProbablyUrl(input: string): boolean {
+  try {
+    const u = new URL(input.trim())
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+// yt-dlp.exe starts helper processes on Windows, so end the whole tree.
+export function killTree(child: ChildProcess): void {
+  if (!child.pid) return
+  try {
+    if (process.platform === 'win32') {
+      const taskkill = path.join(
+        process.env.SystemRoot ?? 'C:\\Windows',
+        'System32',
+        'taskkill.exe'
+      )
+      execFile(
+        taskkill,
+        ['/PID', String(child.pid), '/T', '/F'],
+        { windowsHide: true },
+        () => {}
+      )
+    } else {
+      child.kill('SIGTERM')
+    }
+  } catch {
+    // process already gone
+  }
+}
+
+const READ_FAILED: YtdlpSearchResult = {
+  ok: false,
+  reason: 'failed',
+  message: 'Could not read video info from yt-dlp.',
+}
+
+// 5a: show a video row only when the engine can download it (a video stream and
+// an audio stream).
+const isDownloadable = (c: Choice): boolean => c.streams?.length === 2
+
+// 5b: only opus (one stream). mp3 comes back in 5c.
+const isDownloadableAudio = (c: Choice): boolean => c.streams?.length === 1
+
+async function buildResult(
+  stdout: string,
+  url: string
+): Promise<YtdlpSearchResult> {
+  let info: YtdlpInfo
+  try {
+    info = JSON.parse(stdout) as YtdlpInfo
+  } catch {
+    return READ_FAILED
+  }
+  if (!info || typeof info !== 'object') return READ_FAILED
+
+  const youtube =
+    typeof info.extractor_key === 'string' &&
+    info.extractor_key.toLowerCase().startsWith('youtube')
+  const mp4 = buildVideoChoices(info, 'mp4', youtube).filter(isDownloadable)
+  const webm = youtube
+    ? buildVideoChoices(info, 'webm', youtube).filter(isDownloadable)
+    : []
+  const audio = youtube
+    ? buildAudioChoices(info, youtube).filter(isDownloadableAudio)
+    : []
+  const all: Choice[] = [...mp4, ...webm, ...audio]
+  const refined = youtube ? await refineSizes(all) : all
+  // Keep our own stream list. Only the size comes from the size check.
+  const merged: Choice[] = all.map((c, i) => ({
+    row: refined[i]?.row ?? c.row,
+    streams: c.streams,
+  }))
+  const mp4Rows = merged.slice(0, mp4.length)
+  const webmRows = merged.slice(mp4.length, mp4.length + webm.length)
+  const audioRows = merged.slice(mp4.length + webm.length)
+  const title = cleanText(info.title) || '(no title)'
+  const durationSec =
+    typeof info.duration === 'number' ? info.duration : undefined
+  // `uploader` may not be in the YtdlpInfo type (not confirmed), so read it loosely.
+  const uploader = cleanText(
+    (info as unknown as { uploader?: unknown }).uploader
+  ).trim()
+  const searchId = saveYtdlpSearch({
+    title,
+    url,
+    durationSec,
+    mp4: mp4Rows,
+    webm: webmRows,
+    audio: audioRows,
+  })
+  return {
+    ok: true,
+    searchId,
+    title,
+    details: buildDetails({ url, durationSec, uploader }),
+    youtube,
+    mp4: mp4Rows.map((c) => c.row),
+    webm: webmRows.map((c) => c.row),
+    audio: audioRows.map((c) => c.row),
+  }
+}
+
+export function searchYtdlp(
+  binaryPath: string,
+  rawUrl: string
+): Promise<YtdlpSearchResult> {
+  const exe = binaryPath.trim().replace(/^"(.*)"$/, '$1')
+  if (!exe) return Promise.resolve({ ok: false, reason: 'no-path' })
+  const url = rawUrl.trim()
+  if (!isProbablyUrl(url))
+    return Promise.resolve({ ok: false, reason: 'bad-url' })
+
+  return new Promise((resolve) => {
+    let settled = false
+    let timer: NodeJS.Timeout | undefined
+    let out = ''
+    let stderr = ''
+
+    const finish = (result: YtdlpSearchResult) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve(result)
+    }
+
+    let child: ChildProcess
+    try {
+      // No shell: the program comes only from the setting, the link is one argument.
+      child = spawn(
+        exe,
+        [
+          '--ignore-config',
+          '--no-plugin-dirs',
+          '-J',
+          '--no-playlist',
+          '--no-warnings',
+          url,
+        ],
+        { windowsHide: true }
+      )
+    } catch (error) {
+      finish({
+        ok: false,
+        reason: 'failed',
+        message: cleanText((error as Error).message),
+      })
+      return
+    }
+
+    timer = setTimeout(() => {
+      killTree(child)
+      finish({ ok: false, reason: 'timeout' })
+    }, SEARCH_TIMEOUT_MS)
+
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      out += chunk
+      if (out.length > MAX_OUTPUT_CHARS) {
+        killTree(child)
+        finish({ ok: false, reason: 'failed', message: 'Output too large.' })
+      }
+    })
+    child.stderr?.on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-65536)
+    })
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      finish(
+        error.code === 'ENOENT'
+          ? { ok: false, reason: 'not-found' }
+          : { ok: false, reason: 'failed', message: cleanText(error.message) }
+      )
+    })
+    child.on('close', (code) => {
+      // yt-dlp is finished: stop its timer so it can never hit a reused process id.
+      if (timer) clearTimeout(timer)
+      if (settled) return
+      if (code !== 0) {
+        finish({
+          ok: false,
+          reason: 'failed',
+          message:
+            cleanText(cleanYtDlpError(stderr)) ||
+            `yt-dlp exited with code ${code}`,
+        })
+        return
+      }
+      void buildResult(out, url).then(finish, () => finish(READ_FAILED))
+    })
+  })
+}

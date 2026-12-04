@@ -47,6 +47,7 @@ import { ClientPairingSwitch } from './client-pairing-switch'
 import { MediaToolsSection } from './media-tools-section'
 import { PendingApprovalsSection } from './pending-approvals-section'
 import { SystemProtocolsSection } from './system-protocols-section'
+import { YtDlpToolSection } from './ytdlp-tool-section'
 
 export type IntegrationFormValues = z.infer<typeof integrationFormSchema>
 
@@ -55,7 +56,10 @@ const DEFAULTS: IntegrationFormValues = {
     browserBridgeEnabled: DEFAULT_APP_SETTINGS.browserBridgeEnabled,
     protocols: DEFAULT_APP_SETTINGS.protocols,
   },
-  media: { ...DEFAULT_MEDIA_SETTINGS },
+  media: {
+    ...DEFAULT_MEDIA_SETTINGS,
+    ytdlpBinaryPath: '',
+  },
 }
 
 export function IntegrationDialog({
@@ -265,6 +269,7 @@ export function IntegrationDialog({
                       {t('settings.integration.media.title')}
                     </h3>
                     <MediaToolsSection />
+                    <YtDlpToolSection />
                   </section>
                 </fieldset>
               </FormProvider>

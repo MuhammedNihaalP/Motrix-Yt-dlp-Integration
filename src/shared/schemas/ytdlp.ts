@@ -1,0 +1,51 @@
+import { z } from 'zod'
+
+export const ytdlpSearchRequestSchema = z
+  .object({ url: z.string().min(1).max(4096) })
+  .strict()
+
+export const ytdlpDownloadRequestSchema = z
+  .object({
+    searchId: z.string().min(1).max(64),
+    mode: z.enum(['mp4', 'webm']),
+    rowIds: z.array(z.string().min(1).max(32)).min(1).max(20),
+    saveDir: z.string().max(4096),
+  })
+  .strict()
+
+export interface YtdlpRow {
+  /** Same id in the mp4 and webm lists: 'v-1080', 'v-best', 'a-opus', 'a-mp3'. */
+  id: string
+  kind: 'video' | 'audio'
+  height: number | null
+  codec: string
+  size: number | null
+  sizeExact: boolean
+}
+
+export type YtdlpSearchResult =
+  | {
+      ok: true
+      /** Key for the stream links the main process keeps. */
+      searchId: string
+      title: string
+      details?: string
+      youtube: boolean
+      mp4: YtdlpRow[]
+      webm: YtdlpRow[]
+      audio: YtdlpRow[]
+    }
+  | {
+      ok: false
+      reason: 'no-path' | 'not-found' | 'bad-url' | 'timeout' | 'failed'
+      message?: string
+    }
+
+export type YtdlpDownloadResult =
+  | {
+      ok: true
+      started: number
+      failed: number
+      firstTaskId: string | null
+    }
+  | { ok: false; reason: 'expired' }

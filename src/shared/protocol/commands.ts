@@ -158,6 +158,8 @@ export const Commands = {
   ClearNotifications: 'command:clearNotifications',
   InstallCliTool: 'command:installCliTool',
   InstallFfmpeg: 'command:installFfmpeg',
+  YtdlpSearch: 'command:ytdlpSearch',
+  YtdlpDownload: 'command:ytdlpDownload',
 } as const
 
 export type CommandChannel = (typeof Commands)[keyof typeof Commands]

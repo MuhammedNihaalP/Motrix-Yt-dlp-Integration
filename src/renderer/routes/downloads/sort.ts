@@ -1,7 +1,7 @@
 import { type DownloadTask, TaskStatus } from '@shared/types/task'
 import {
-  getOutputSize,
   getProgressSortValue,
+  getTotalSize,
 } from '@shared/utils/media-progress'
 import { z } from 'zod'
 import {
@@ -81,7 +81,7 @@ function numericValue(
 ): number | null {
   switch (column) {
     case 'size':
-      return getOutputSize(task)
+      return getTotalSize(task)
     case 'progress':
       return getProgressSortValue(task)
     case 'status':

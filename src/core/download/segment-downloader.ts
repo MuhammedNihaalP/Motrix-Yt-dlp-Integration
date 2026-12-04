@@ -38,9 +38,11 @@ export interface SegmentAria2 {
    * unknown / the query failed. Used by the poll loop to derive real byte
    * progress from aria2's own view of each segment.
    */
-  tellStatus(
-    gid: string
-  ): Promise<{ completedLength: number; totalLength: number } | null>
+  tellStatus(gid: string): Promise<{
+    completedLength: number
+    totalLength: number
+    connections?: number
+  } | null>
   onComplete(cb: (gid: string) => void): void
   /**
    * Register a single callback to receive error notifications.
@@ -160,6 +162,8 @@ export class SegmentDownloader {
   private readonly activeJobs = new Map<string, Job>()
   /** Set of all gids currently in-flight (submitted but not yet complete/error). */
   private readonly activeGids = new Set<string>()
+  /** Last connection count aria2 reported for each gid (from the byte poll). */
+  private readonly connectionsByGid = new Map<string, number>()
   /** Terminal gids whose durable result deletion has not settled yet. */
   private readonly settlingGids = new Set<string>()
   /** Async add/terminal-cleanup operations that cancel() must drain. */
@@ -190,9 +194,19 @@ export class SegmentDownloader {
     return [...this.activeGids]
   }
 
-  /** Count of in-flight segment gids (allocation-free — for progress polling). */
+  /**
+   * Connection count for display, not a gid count (the name is kept because
+   * the coordinator uses it). Never below 1 while a segment runs, so the
+   * coordinator's "nothing in flight" check still works after a resume.
+   * A gid with no info yet counts as 1, like before.
+   */
   getActiveGidCount(): number {
-    return this.activeGids.size
+    if (this.activeGids.size === 0) return 0
+    let total = 0
+    for (const gid of this.activeGids) {
+      total += this.connectionsByGid.get(gid) ?? 1
+    }
+    return Math.max(1, total)
   }
 
   /** Stop the byte-poll loop; idempotent, safe on every exit path. */
@@ -242,6 +256,7 @@ export class SegmentDownloader {
     this.activeJobs.clear()
     this.activeGids.clear()
     this.settlingGids.clear()
+    this.connectionsByGid.clear()
 
     // Build a flat ordered job list: [init?, seg0, seg1, ...]
     const jobs: Job[] = []
@@ -443,6 +458,9 @@ export class SegmentDownloader {
                 if (s) {
                   const job = this.activeJobs.get(gid)
                   if (!job || this.cancelled) continue
+                  if (s.connections !== undefined) {
+                    this.connectionsByGid.set(gid, s.connections)
+                  }
                   recordSize(job, s.totalLength)
                   const totalBytes = job.knownSize ?? 0
                   const downloadedBytes =

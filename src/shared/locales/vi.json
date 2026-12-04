@@ -1146,7 +1146,30 @@
       "undoCorrection": "Hoàn tác sửa URL",
       "submissionUnconfirmed": "Chưa xác nhận được kết quả. Khi thử lại, yêu cầu ban đầu sẽ được kiểm tra trước khi tạo tác vụ khác.",
       "selectNasTorrent": "Choose a torrent from the NAS",
-      "fnosAuthorizationPopupBlocked": "Cho phép cửa sổ bật lên cho trang này, rồi chọn lại thư mục."
+      "fnosAuthorizationPopupBlocked": "Cho phép cửa sổ bật lên cho trang này, rồi chọn lại thư mục.",
+      "ytdlp": {
+        "tab": "Yt-dlp",
+        "linkPlaceholder": "Paste a video link",
+        "search": "Search",
+        "searching": "Searching…",
+        "errors": {
+          "noPath": "Set the yt-dlp path first: Settings > Integration.",
+          "notFound": "yt-dlp was not found at the path you set.",
+          "badUrl": "Only http and https links work here.",
+          "timeout": "yt-dlp took too long. Try again.",
+          "failed": "yt-dlp could not read this link.",
+          "expired": "This search is too old. Please search again."
+        },
+        "columns": {
+          "quality": "Quality",
+          "codec": "Codec",
+          "size": "Size"
+        },
+        "select": "Select",
+        "switchCodec": "Switch between mp4 and webm",
+        "audioOnly": "Audio only",
+        "bestAvailable": "Best available"
+      }
     },
     "detail": {
       "peers": "Máy ngang hàng: {{count}}",
@@ -2236,7 +2259,12 @@
           "io": "Thao tác thất bại. Hãy kiểm tra quyền truy cập ổ đĩa rồi thử Sửa chữa."
         }
       },
-      "description": "Trình duyệt, ứng dụng mặc định và công cụ"
+      "description": "Trình duyệt, ứng dụng mặc định và công cụ",
+      "ytdlp": {
+        "pathLabel": "yt-dlp path",
+        "pathPlaceholder": "C:\\tools\\yt-dlp.exe",
+        "pathHint": "Full path to your yt-dlp.exe. Used by the yt-dlp tab in New Task."
+      }
     },
     "validation": {
       "rangeHint": "Phạm vi: {{min}}–{{max}}.",

@@ -605,6 +605,7 @@ describe('mediaSettingsSchema', () => {
       ffmpegBinaryPath: '',
       ffmpegStagingMB: 4096,
       ffmpegOpTimeoutSec: 1800,
+      ytdlpBinaryPath: '',
     })
   })
 
@@ -622,11 +623,13 @@ describe('mediaSettingsSchema', () => {
         ffmpegBinaryPath: '/u/bin/ffmpeg',
         ffmpegStagingMB: 2048,
         ffmpegOpTimeoutSec: 600,
+        ytdlpBinaryPath: '/u/bin/yt-dlp',
       })
     ).toEqual({
       ffmpegBinaryPath: '/u/bin/ffmpeg',
       ffmpegStagingMB: 2048,
       ffmpegOpTimeoutSec: 600,
+      ytdlpBinaryPath: '/u/bin/yt-dlp',
     })
   })
 })

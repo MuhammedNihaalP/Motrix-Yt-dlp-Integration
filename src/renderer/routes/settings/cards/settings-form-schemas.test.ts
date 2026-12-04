@@ -114,6 +114,7 @@ describe('Settings form schemas', () => {
     ['integration', 'media.ffmpegStagingMB', 65537],
     ['integration', 'media.ffmpegOpTimeoutSec', 3601],
     ['integration', 'media.ffmpegBinaryPath', '/tmp/\0ffmpeg'],
+    ['integration', 'media.ytdlpBinaryPath', '/tmp/\0yt-dlp'],
     ['geoip', 'customUrl', 'x'.repeat(2049)],
   ])('%s rejects invalid %s without falling back', (name, path, value) => {
     const { schema, values } = forms[name as string]
