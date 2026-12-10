@@ -1,14 +1,72 @@
 // Ported from cli.js: site name from the link, and the duration text.
 const PLATFORMS: Array<{ hosts: string[]; label: string }> = [
+  // A sub-site (m., www., player., mobile. ...) already matches its main
+  // host, so only the main host is listed. Short-link hosts are listed too.
   { hosts: ['youtube.com', 'youtu.be', 'music.youtube.com'], label: 'YouTube' },
   { hosts: ['x.com', 'twitter.com'], label: 'X / Twitter' },
-  { hosts: ['instagram.com'], label: 'Instagram' },
+  { hosts: ['instagram.com', 'instagr.am'], label: 'Instagram' },
   { hosts: ['threads.net', 'threads.com'], label: 'Threads' },
   { hosts: ['tiktok.com'], label: 'TikTok' },
   { hosts: ['vimeo.com'], label: 'Vimeo' },
   { hosts: ['twitch.tv'], label: 'Twitch' },
-  { hosts: ['reddit.com'], label: 'Reddit' },
+  { hosts: ['reddit.com', 'v.redd.it'], label: 'Reddit' },
   { hosts: ['facebook.com', 'fb.watch'], label: 'Facebook' },
+
+  // Video and streaming
+  { hosts: ['dailymotion.com', 'dai.ly'], label: 'Dailymotion' },
+  { hosts: ['rumble.com'], label: 'Rumble' },
+  { hosts: ['bilibili.com', 'b23.tv'], label: 'Bilibili' },
+  { hosts: ['odysee.com'], label: 'Odysee' },
+
+  // Social media
+  { hosts: ['pinterest.com', 'pin.it'], label: 'Pinterest' },
+  { hosts: ['linkedin.com'], label: 'LinkedIn' },
+  { hosts: ['vk.com', 'vkvideo.ru'], label: 'VK' },
+  { hosts: ['streamable.com'], label: 'Streamable' },
+  { hosts: ['imgur.com'], label: 'Imgur' },
+
+  // Chinese platforms
+  { hosts: ['douyin.com', 'iesdouyin.com'], label: 'Douyin' },
+  { hosts: ['xiaohongshu.com', 'xhslink.com'], label: 'Xiaohongshu' },
+  { hosts: ['weibo.com'], label: 'Weibo' },
+  { hosts: ['youku.com'], label: 'Youku' },
+
+  // Indian platforms
+  { hosts: ['hungama.com'], label: 'Hungama' },
+  { hosts: ['dangalplay.com'], label: 'Dangal Play' },
+  { hosts: ['sonyliv.com'], label: 'SonyLIV' },
+  { hosts: ['hotstar.com'], label: 'JioHotstar' },
+
+  // Audio and podcasts
+  { hosts: ['soundcloud.com'], label: 'SoundCloud' },
+  { hosts: ['bandcamp.com'], label: 'Bandcamp' },
+  { hosts: ['mixcloud.com'], label: 'Mixcloud' },
+  { hosts: ['audiomack.com'], label: 'Audiomack' },
+  { hosts: ['spreaker.com'], label: 'Spreaker' },
+
+  // Live streaming
+  { hosts: ['kick.com'], label: 'Kick' },
+
+  // News, public media and archives
+  { hosts: ['bbc.co.uk', 'bbc.com'], label: 'BBC' },
+  { hosts: ['npr.org'], label: 'NPR' },
+  { hosts: ['arte.tv'], label: 'ARTE' },
+  { hosts: ['france.tv'], label: 'France.tv' },
+  { hosts: ['nhk.or.jp', 'nhkworld.jp'], label: 'NHK' },
+  { hosts: ['archive.org'], label: 'Internet Archive' },
+
+  // Regional video platforms
+  { hosts: ['nicovideo.jp', 'nico.ms'], label: 'Niconico' },
+  { hosts: ['ok.ru', 'odnoklassniki.ru'], label: 'OK.ru' },
+  { hosts: ['rutube.ru'], label: 'Rutube' },
+
+  // Education and embeds
+  { hosts: ['ted.com'], label: 'TED' },
+  { hosts: ['khanacademy.org'], label: 'Khan Academy' },
+  { hosts: ['ocw.mit.edu'], label: 'MIT OpenCourseWare' },
+  { hosts: ['jwplayer.com', 'jwplatform.com'], label: 'JW Player' },
+  { hosts: ['wistia.com', 'wi.st'], label: 'Wistia' },
+  { hosts: ['loom.com'], label: 'Loom' },
 ]
 
 export function detectPlatformLabel(url: string): string {
@@ -39,7 +97,6 @@ export function formatDuration(seconds: number | undefined): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
-/** "YouTube · 37:09 · Channel name". Parts that are missing are left out. */
 export function buildDetails(input: {
   url: string
   durationSec?: number

@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { YtdlpSearchResult } from '@shared/schemas/ytdlp'
 import {
   buildAudioChoices,
+  buildOtherChoices,
   buildVideoChoices,
   type Choice,
   type YtdlpInfo,
@@ -89,12 +90,14 @@ const READ_FAILED: YtdlpSearchResult = {
   message: 'Could not read video info from yt-dlp.',
 }
 
-// 5a: show a video row only when the engine can download it (a video stream and
-// an audio stream).
-const isDownloadable = (c: Choice): boolean => c.streams?.length === 2
+// A video row is shown when the engine can download it (a video stream and an
+// audio stream, YouTube) or when yt-dlp.exe can download it itself (5c).
+const isDownloadable = (c: Choice): boolean =>
+  c.streams?.length === 2 || Boolean(c.direct)
 
-// 5b: only opus (one stream). mp3 comes back in 5c.
-const isDownloadableAudio = (c: Choice): boolean => c.streams?.length === 1
+// YouTube: only opus (one stream). Other sites: mp3 through yt-dlp.exe.
+const isDownloadableAudio = (c: Choice): boolean =>
+  c.streams?.length === 1 || Boolean(c.direct)
 
 async function buildResult(
   stdout: string,
@@ -111,19 +114,22 @@ async function buildResult(
   const youtube =
     typeof info.extractor_key === 'string' &&
     info.extractor_key.toLowerCase().startsWith('youtube')
-  const mp4 = buildVideoChoices(info, 'mp4', youtube).filter(isDownloadable)
+  const other = youtube ? null : buildOtherChoices(info)
+  const mp4 = (
+    other ? other.video : buildVideoChoices(info, 'mp4', true)
+  ).filter(isDownloadable)
   const webm = youtube
     ? buildVideoChoices(info, 'webm', youtube).filter(isDownloadable)
     : []
-  const audio = youtube
-    ? buildAudioChoices(info, youtube).filter(isDownloadableAudio)
-    : []
+  const audio = (
+    other ? other.audio : buildAudioChoices(info, true)
+  ).filter(isDownloadableAudio)
   const all: Choice[] = [...mp4, ...webm, ...audio]
   const refined = youtube ? await refineSizes(all) : all
-  // Keep our own stream list. Only the size comes from the size check.
+  // Keep our own stream list and direct plan. Only the size comes from the size check.
   const merged: Choice[] = all.map((c, i) => ({
+    ...c,
     row: refined[i]?.row ?? c.row,
-    streams: c.streams,
   }))
   const mp4Rows = merged.slice(0, mp4.length)
   const webmRows = merged.slice(mp4.length, mp4.length + webm.length)

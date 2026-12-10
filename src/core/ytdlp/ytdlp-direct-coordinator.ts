@@ -50,6 +50,10 @@ export interface YtdlpDirectJob {
   saveDir: string
   finalName: string
   expectedBytes: number
+  /** Parallel pieces for chunked (HLS/DASH) streams: yt-dlp -N. */
+  fragments?: number
+  /** Audio rows: what yt-dlp converts to. Default opus. */
+  audioFormat?: 'opus' | 'mp3'
 }
 
 export interface YtdlpDirectDeps {
@@ -72,6 +76,8 @@ export interface YtdlpDirectDeps {
   ) => Promise<void>
   publishTaskUpdate: () => void
   publishTaskUpdateNow: () => void
+  /** Finds yt-dlp and ffmpeg again, for a resume after the app was restarted. */
+  resolveTools?: () => Promise<{ exe: string; ffmpegPath: string } | null>
 }
 
 interface RunState {
@@ -94,6 +100,11 @@ interface RunState {
   /** Last speed sample: bytes seen and time. sampleBytes is -1 until bytes arrive. */
   sampleBytes: number
   sampleAt: number
+  /** Chunked streams: bytes seen in the last few seconds, for an averaged speed. */
+  samples: Array<{ at: number; bytes: number }>
+  /** Chunked streams: bytes of the streams that are finished, and the current one. */
+  streamBase: number
+  streamMax: number
 }
 
 function newRun(peak: number): RunState {
@@ -118,6 +129,9 @@ function newRun(peak: number): RunState {
     eta: 0,
     sampleBytes: -1,
     sampleAt: 0,
+    samples: [],
+    streamBase: 0,
+    streamMax: 0,
   }
 }
 
@@ -126,7 +140,8 @@ function buildSnapshot(
   phase: MediaPhase,
   progress: number,
   totalBytes: number | null,
-  outputBytes: number | null
+  outputBytes: number | null,
+  progressUnknown = false
 ): MediaProgressSnapshot {
   const done = progress >= 1
   return {
@@ -137,6 +152,7 @@ function buildSnapshot(
       completedParts: done ? 1 : 0,
       totalParts: 1,
       totalBytes,
+      ...(progressUnknown ? { progressUnknown: true } : {}),
     },
     muxProgress: null,
     outputBytes,
@@ -176,14 +192,15 @@ function buildArgs(job: YtdlpDirectJob): string[] {
     '--ffmpeg-location',
     job.ffmpegPath,
   ]
+  // Chunked streams (HLS/DASH): download several pieces at the same time.
+  if (job.fragments && job.fragments > 1) {
+    args.push('-N', String(Math.min(job.fragments, 32)))
+  }
   if (job.audioOnly) {
-    args.push(
-      '-x',
-      '--audio-format',
-      'opus',
-      '-o',
-      `${esc(path.join(job.saveDir, stem))}.%(ext)s`
-    )
+    const audioFormat = job.audioFormat ?? 'opus'
+    args.push('-x', '--audio-format', audioFormat)
+    if (audioFormat === 'mp3') args.push('--audio-quality', '0')
+    args.push('-o', `${esc(path.join(job.saveDir, stem))}.%(ext)s`)
   } else {
     args.push(
       '--merge-output-format',
@@ -194,6 +211,41 @@ function buildArgs(job: YtdlpDirectJob): string[] {
   }
   args.push('--', job.pageUrl)
   return args
+}
+
+/** The part of a job that is saved with the task, so a restart can rebuild it. */
+type SavedJob = Omit<YtdlpDirectJob, 'taskId' | 'exe' | 'ffmpegPath'>
+
+function readSavedJob(task: DownloadTask): SavedJob | null {
+  for (const instance of task.instances) {
+    const raw = instance.payload?.ytdlpJob
+    if (!raw || typeof raw !== 'object') continue
+    const j = raw as Record<string, unknown>
+    if (
+      typeof j.pageUrl === 'string' &&
+      typeof j.formatSpec === 'string' &&
+      typeof j.saveDir === 'string' &&
+      typeof j.finalName === 'string' &&
+      (j.mode === 'mp4' || j.mode === 'webm')
+    ) {
+      return {
+        pageUrl: j.pageUrl,
+        formatSpec: j.formatSpec,
+        audioOnly: j.audioOnly === true,
+        mode: j.mode,
+        saveDir: j.saveDir,
+        finalName: j.finalName,
+        expectedBytes: typeof j.expectedBytes === 'number' ? j.expectedBytes : 0,
+        ...(typeof j.fragments === 'number' && j.fragments > 1
+          ? { fragments: j.fragments }
+          : {}),
+        ...(j.audioFormat === 'mp3' || j.audioFormat === 'opus'
+          ? { audioFormat: j.audioFormat }
+          : {}),
+      }
+    }
+  }
+  return null
 }
 
 export class YtdlpDirectCoordinator {
@@ -232,7 +284,20 @@ export class YtdlpDirectCoordinator {
       transitionPhase: TransitionPhase.Idle,
       uris: [job.pageUrl],
       uriHash: null,
-      payload: { ytdlpDirect: true },
+      payload: {
+        ytdlpDirect: true,
+        ytdlpJob: {
+          pageUrl: job.pageUrl,
+          formatSpec: job.formatSpec,
+          audioOnly: job.audioOnly,
+          mode: job.mode,
+          saveDir: job.saveDir,
+          finalName: job.finalName,
+          expectedBytes: job.expectedBytes,
+          ...(job.fragments ? { fragments: job.fragments } : {}),
+          ...(job.audioFormat ? { audioFormat: job.audioFormat } : {}),
+        },
+      },
       createdAt: now,
       updatedAt: now,
     }
@@ -301,10 +366,10 @@ export class YtdlpDirectCoordinator {
     return { taskId: job.taskId }
   }
 
-  /** Stop every running yt-dlp process (app quit). */
+  /** Stop every running yt-dlp process (app quit). Partial files stay for the next start. */
   stopAll(): void {
     for (const run of this.running.values()) {
-      run.cancelled = true
+      run.paused = true
       if (run.timer) clearInterval(run.timer)
       if (run.child) {
         killTree(run.child)
@@ -340,7 +405,7 @@ export class YtdlpDirectCoordinator {
   /** Start yt-dlp again with the same command; it continues from the .part files. */
   async resume(taskId: string): Promise<boolean> {
     const entry = this.suspended.get(taskId)
-    if (!entry) return false
+    if (!entry) return this.resumeAfterRestart(taskId)
     this.suspended.delete(taskId)
     // The old process must be gone first, or it still holds the files.
     await Promise.race([
@@ -350,6 +415,29 @@ export class YtdlpDirectCoordinator {
     const run = newRun(entry.peak)
     this.running.set(taskId, run)
     this.launch(entry.job, run)
+    return true
+  }
+
+  /** The app was closed and opened again: rebuild the job from the task and start it. */
+  private async resumeAfterRestart(taskId: string): Promise<boolean> {
+    if (this.running.has(taskId)) return false
+    const task = this.deps.taskManager.getById(taskId)
+    if (!task || task.status !== TaskStatus.Paused) return false
+    const saved = readSavedJob(task)
+    if (!saved || !this.deps.resolveTools) return false
+    const tools = await this.deps.resolveTools()
+    if (!tools) return false
+    const job: YtdlpDirectJob = { taskId, ...saved, ...tools }
+    const download = task.mediaProgress?.download
+    const total = download?.totalBytes ?? saved.expectedBytes
+    const peak = Math.max(
+      task.downloadedBytes || 0,
+      Math.round((download?.progress ?? 0) * total)
+    )
+    const run = newRun(peak)
+    this.running.set(taskId, run)
+    this.jobs.set(taskId, job)
+    this.launch(job, run)
     return true
   }
 
@@ -391,8 +479,29 @@ export class YtdlpDirectCoordinator {
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const line of lines) {
+        // Chunked streams: yt-dlp prints "[download] Destination: ..." when a new
+        // stream (video, then audio) starts. That is the only safe sign of a new
+        // stream: with parallel pieces the byte counter and the piece number both
+        // jump up and down, so they cannot tell it.
+        if (
+          job.fragments &&
+          job.fragments > 1 &&
+          line.startsWith('[download] Destination:')
+        ) {
+          run.streamBase += run.streamMax
+          run.streamMax = 0
+          continue
+        }
         const p = parseProgress(line)
         if (!p) continue
+        if (job.fragments && job.fragments > 1) {
+          // Never count a dip of the counter as new bytes.
+          run.streamMax = Math.max(run.streamMax, p.downloaded)
+          run.downloaded = run.streamBase + run.streamMax
+          run.speed = p.speed
+          run.eta = p.eta
+          continue
+        }
         // A second stream starts from zero again: keep what the first one did.
         if (p.downloaded < run.lastDownloaded) run.base += run.lastDownloaded
         run.lastDownloaded = p.downloaded
@@ -428,10 +537,12 @@ export class YtdlpDirectCoordinator {
     // After a resume yt-dlp may restart its counter; never show less than before.
     const downloaded = Math.max(run.downloaded, run.peak)
     run.peak = downloaded
-    const total = Math.max(
-      job.expectedBytes > 0 ? job.expectedBytes : run.total,
-      downloaded
-    )
+    const chunked = Boolean(job.fragments && job.fragments > 1)
+    const known = job.expectedBytes > 0 ? job.expectedBytes : run.total
+    // No usable total, or the file is clearly bigger than the table said
+    // (more than 2%): show no percent and no size, like the size column does.
+    const sizeUnknown = known <= 0 || downloaded > known * 1.02
+    const total = sizeUnknown ? 0 : Math.max(known, downloaded)
     const progress = total > 0 ? Math.min(0.99, downloaded / total) : 0
     setMediaProgress(
       task,
@@ -439,14 +550,33 @@ export class YtdlpDirectCoordinator {
         downloaded > 0 ? 'downloading' : 'preparing',
         progress,
         total > 0 ? total : null,
-        null
+        null,
+        sizeUnknown && downloaded > 0
       )
     )
     // Real speed from the bytes seen since the last tick. yt-dlp's own speed
     // is smoothed, so it draws a slow ramp instead of the real shape.
     const nowMs = Date.now()
     let speed = 0
-    if (run.sampleBytes < 0) {
+    if (chunked) {
+      // yt-dlp reports bytes in bursts when it downloads pieces in parallel,
+      // so a one-second speed jumps between 0 and a huge number. Average the
+      // last 6 seconds instead.
+      if (run.downloaded > 0) {
+        run.samples.push({ at: nowMs, bytes: run.downloaded })
+        while (
+          run.samples.length > 1 &&
+          nowMs - (run.samples[0]?.at ?? nowMs) > 6000
+        ) {
+          run.samples.shift()
+        }
+        const first = run.samples[0]
+        const seconds = first ? (nowMs - first.at) / 1000 : 0
+        if (first && seconds >= 1 && run.downloaded > first.bytes) {
+          speed = Math.round((run.downloaded - first.bytes) / seconds)
+        }
+      }
+    } else if (run.sampleBytes < 0) {
       // Wait for the first bytes, so a resume does not count the old part.
       if (run.downloaded > 0) {
         run.sampleBytes = run.downloaded
@@ -624,8 +754,12 @@ export class YtdlpDirectCoordinator {
         name === job.finalName ||
         (name.startsWith(`${stem}.`) &&
           (/(\.part|\.ytdl|\.temp)$/.test(name) ||
+            /\.part-Frag\d+(\.part)?$/.test(name) ||
             /\.f[\w-]+\.[A-Za-z0-9]+(\.part)?$/.test(name) ||
-            (job.audioOnly && /\.(webm|m4a)(\.part)?$/.test(name))))
+            (job.audioOnly &&
+              /\.(webm|m4a|mp4|mka|ogg|ogv|opus|aac|avi|flv|mov|mkv|wav|flac)(\.part)?$/.test(
+                name
+              ))))
       if (!mine) continue
       await fs.promises
         .rm(path.join(job.saveDir, name), { force: true })

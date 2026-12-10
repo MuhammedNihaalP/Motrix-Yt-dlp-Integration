@@ -102,7 +102,12 @@ import { locateFfmpeg } from '@core/ffmpeg/ffmpeg-locator'
 import type { TorrentParser } from '@core/torrent/torrent-parser'
 import type { TrackerManager } from '@core/tracker'
 import { YtdlpDirectCoordinator } from '@core/ytdlp/ytdlp-direct-coordinator'
-import { startYtdlpDownloads } from '@core/ytdlp/ytdlp-download'
+import {
+  startYtdlpDownloads,
+  type YtdlpDownloadDeps,
+} from '@core/ytdlp/ytdlp-download'
+import { registerYtdlpRestartHandler } from '@core/ytdlp/ytdlp-direct-registry'
+import { readYtdlpRestart } from '@shared/types/ytdlp-restart'
 import { searchYtdlp } from '@core/ytdlp/ytdlp-runner'
 import { getYtdlpSearch } from '@core/ytdlp/ytdlp-session-store'
 import type { NatManager } from '@motrix/nat'
@@ -163,6 +168,7 @@ import {
   dialog,
   ipcMain,
   type OpenDialogOptions,
+  screen,
   shell,
 } from 'electron'
 import { z } from 'zod'
@@ -739,6 +745,14 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     parentTaskCreated: ctx.parentTaskCreated,
     publishTaskUpdate: ctx.publishTaskUpdate,
     publishTaskUpdateNow: ctx.publishTaskUpdateNow,
+        resolveTools: async () => {
+      const ffmpegPath = await resolveYtdlpFfmpeg()
+      const exe = settingsManager
+        .getMedia()
+        .ytdlpBinaryPath.trim()
+        .replace(/^"(.*)"$/, '$1')
+      return ffmpegPath && exe ? { exe, ffmpegPath } : null
+    },
   })
   process.once('exit', () => ytdlpDirect.stopAll())
   const resolveYtdlpFfmpeg = async (): Promise<string | null> => {
@@ -753,7 +767,136 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     )
     return found.binaryPath
   }
+  const buildYtdlpDownloadDeps = (saveDir: string): YtdlpDownloadDeps => ({
+    saveDir,
+    pickName: (dir, desired) => finalNamePicker.pick(dir, desired),
+    dispatch: async (adapted) => {
+      const mux = bridgeManager.current?.muxPipeline
+      if (!mux) {
+        throw new AppError(
+          ErrorCode.EngineFeatureUnavailable,
+          i18n.t('settings.integration.media.pipelineUnavailable')
+        )
+      }
+      try {
+        return await mux.dispatch(adapted)
+      } catch (error) {
+        if (
+          error instanceof BridgeReceiverError &&
+          error.code === 'unsupported-kind'
+        ) {
+          throw new AppError(
+            ErrorCode.EngineFeatureUnavailable,
+            i18n.t('settings.integration.media.ffmpegRequired')
+          )
+        }
+        throw error
+      }
+    },
+    dispatchAudio: async (job) => {
+      const mux = bridgeManager.current?.muxPipeline
+      if (!mux) {
+        throw new AppError(
+          ErrorCode.EngineFeatureUnavailable,
+          i18n.t('settings.integration.media.pipelineUnavailable')
+        )
+      }
+      try {
+        return await mux.dispatchAudioOnly(job)
+      } catch (error) {
+        if (
+          error instanceof BridgeReceiverError &&
+          error.code === 'unsupported-kind'
+        ) {
+          throw new AppError(
+            ErrorCode.EngineFeatureUnavailable,
+            i18n.t('settings.integration.media.ffmpegRequired')
+          )
+        }
+        throw error
+      }
+    },
+    dispatchHls: async (job) => {
+      const mux = bridgeManager.current?.muxPipeline
+      if (!mux) {
+        throw new AppError(
+          ErrorCode.EngineFeatureUnavailable,
+          i18n.t('settings.integration.media.pipelineUnavailable')
+        )
+      }
+      return await mux.dispatchHlsPlaylists(job)
+    },
+    dispatchDirect: async (job) => {
+      const ffmpegPath = await resolveYtdlpFfmpeg()
+      if (!ffmpegPath) {
+        throw new AppError(
+          ErrorCode.EngineFeatureUnavailable,
+          i18n.t('settings.integration.media.ffmpegRequired')
+        )
+      }
+      const exe = settingsManager
+        .getMedia()
+        .ytdlpBinaryPath.trim()
+        .replace(/^"(.*)"$/, '$1')
+      return ytdlpDirect.start({ ...job, exe, ffmpegPath })
+    },
+  })
+
+  // Resume of an engine yt-dlp download that the app's closing stopped:
+  // search the page again, remove the old task, start a new one.
+  registerYtdlpRestartHandler(async (taskId) => {
+    const task = ctx.taskManager.getById(taskId)
+    const info = task ? readYtdlpRestart(task) : null
+    if (!task || !info) return false
+    const found = await searchYtdlp(
+      settingsManager.getMedia().ytdlpBinaryPath,
+      info.pageUrl
+    )
+    if (!found.ok) {
+      const why = 'message' in found && found.message ? found.message : found.reason
+      throw new Error(`Could not search the page again (${why}). Try Resume later.`)
+    }
+    const search = getYtdlpSearch(found.searchId)
+    if (!search) return false
+    const list = info.rowId.startsWith('a-')
+      ? (search.audio ?? [])
+      : info.mode === 'webm'
+        ? search.webm
+        : search.mp4
+    if (!list.some((c) => c.row.id === info.rowId)) {
+      throw new Error(
+        'This quality is no longer available. Remove the task and download again.'
+      )
+    }
+    const saveDir = await canonicalizeSaveDir(task.saveDir)
+    await supervisor.waitUntilReady(ENGINE_READY_TIMEOUT_MS)
+    await waitForTasksReady?.()
+    await removeTask(
+      taskId,
+      { deleteWithFiles: true },
+      {
+        ...removeDeps,
+        // The old task is not running, so there is nothing to cancel. Skipping
+        // this keeps its resume folder for the new task.
+        cancelMedia: () => Promise.resolve(),
+      }
+    )
+    const result = await startYtdlpDownloads(
+      search,
+      info.mode,
+      [info.rowId],
+      {
+        ...buildYtdlpDownloadDeps(saveDir),
+        ...(info.tmpDirName ? { resumeTmpDirName: info.tmpDirName } : {}),
+      }
+    )
+    if (result.started === 0 && result.firstError) throw result.firstError
+    return true
+  })
+
   const saveDirPickersInFlight = new WeakSet<WebContents>()
+  
+
 
   const directoryPreferences =
     createDirectoryPreferencesHandlers(settingsManager)
@@ -840,70 +983,12 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
       const saveDir = await canonicalizeSaveDir(
         req.saveDir || settingsManager.getApp().defaultSaveDir
       )
-      const result = await startYtdlpDownloads(search, req.mode, req.rowIds, {
-        saveDir,
-        pickName: (dir, desired) => finalNamePicker.pick(dir, desired),
-        dispatch: async (adapted) => {
-          const mux = bridgeManager.current?.muxPipeline
-          if (!mux) {
-            throw new AppError(
-              ErrorCode.EngineFeatureUnavailable,
-              i18n.t('settings.integration.media.pipelineUnavailable')
-            )
-          }
-          try {
-            return await mux.dispatch(adapted)
-          } catch (error) {
-            if (
-              error instanceof BridgeReceiverError &&
-              error.code === 'unsupported-kind'
-            ) {
-              throw new AppError(
-                ErrorCode.EngineFeatureUnavailable,
-                i18n.t('settings.integration.media.ffmpegRequired')
-              )
-            }
-            throw error
-          }
-        },
-        dispatchAudio: async (job) => {
-          const mux = bridgeManager.current?.muxPipeline
-          if (!mux) {
-            throw new AppError(
-              ErrorCode.EngineFeatureUnavailable,
-              i18n.t('settings.integration.media.pipelineUnavailable')
-            )
-          }
-          try {
-            return await mux.dispatchAudioOnly(job)
-          } catch (error) {
-            if (
-              error instanceof BridgeReceiverError &&
-              error.code === 'unsupported-kind'
-            ) {
-              throw new AppError(
-                ErrorCode.EngineFeatureUnavailable,
-                i18n.t('settings.integration.media.ffmpegRequired')
-              )
-            }
-            throw error
-          }
-        },
-        dispatchDirect: async (job) => {
-          const ffmpegPath = await resolveYtdlpFfmpeg()
-          if (!ffmpegPath) {
-            throw new AppError(
-              ErrorCode.EngineFeatureUnavailable,
-              i18n.t('settings.integration.media.ffmpegRequired')
-            )
-          }
-          const exe = settingsManager
-            .getMedia()
-            .ytdlpBinaryPath.trim()
-            .replace(/^"(.*)"$/, '$1')
-          return ytdlpDirect.start({ ...job, exe, ffmpegPath })
-        },
-      })
+      const result = await startYtdlpDownloads(
+        search,
+        req.mode,
+        req.rowIds,
+        buildYtdlpDownloadDeps(saveDir)
+      )
       // Nothing started: show the real reason (for example "ffmpeg required").
       if (result.started === 0 && result.firstError) throw result.firstError
       return {
@@ -1672,9 +1757,34 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
       if (win && !win.isDestroyed()) {
         const [currentWidth, currentHeight] = win.getSize()
         if (currentWidth !== params.width || currentHeight !== params.height) {
-          // Electron #42258: setSize cannot shrink non-resizable windows on
-          // Windows and Linux. Partial bounds preserve the window position.
-          win.setBounds({ width: params.width, height: params.height }, true)
+          if (windowManager.getWindowIdBySender(sender) === 'add-task') {
+            // New Task: keep the top where it is. Stop the bottom edge just
+            // above the footer of the main window. Past that, grow upward.
+            const BOTTOM_GAP = 90
+            const [currentX, currentY] = win.getPosition()
+            const area = screen.getDisplayMatching(win.getBounds()).workArea
+            const mainWin = windowManager.get('main')
+            const box =
+              mainWin && !mainWin.isDestroyed() && mainWin.isVisible()
+                ? mainWin.getBounds()
+                : area
+            const lowestBottom = Math.min(
+              box.y + box.height - BOTTOM_GAP,
+              area.y + area.height
+            )
+            const y = Math.max(
+              area.y,
+              Math.min(currentY, lowestBottom - params.height)
+            )
+            win.setBounds(
+              { x: currentX, y, width: params.width, height: params.height },
+              true
+            )
+          } else {
+            // Electron #42258: setSize cannot shrink non-resizable windows on
+            // Windows and Linux. Partial bounds preserve the window position.
+            win.setBounds({ width: params.width, height: params.height }, true)
+          }
         }
       }
       return { ok: true }

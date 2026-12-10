@@ -4,6 +4,7 @@ import type { MotrixDatabase } from '@core/session/motrix-database'
 import type { SessionManager } from '@core/session/session-manager'
 import type { DownloadTask } from '@shared/types/task'
 import { isStoppedTaskStatus } from '@shared/types/task-actions'
+import { readYtdlpRestart } from '@shared/types/ytdlp-restart'
 import type { Logger } from '../../logger'
 import type { MediaMetaStore } from '../media-meta-store'
 import { getMediaMetaPath } from '../media-task-files'
@@ -17,6 +18,7 @@ interface Candidate {
 
 export interface ClearStoppedTasksDeps {
   mediaMetaStore?: Pick<MediaMetaStore, 'remove'>
+  cancelMedia?: (taskId: string) => Promise<void>
   taskManager: Pick<TaskManager, 'getAll' | 'getById' | 'remove'>
   adapter: Pick<EngineAdapter, 'removeDownloadResults'>
   db: Pick<MotrixDatabase, 'deleteTasks'>
@@ -142,6 +144,17 @@ export async function clearStoppedTasks(
         .map((candidate) => candidate.id)
 
       if (ids.length === 0) return 0
+
+            // A paused yt-dlp task keeps a resume folder on disk. cancelMedia deletes
+      // it, and the task must still be in the task list when it runs.
+      for (const id of ids) {
+        const task = deps.taskManager.getById(id)
+        if (task && readYtdlpRestart(task)?.tmpDirName) {
+          await deps.cancelMedia?.(id).catch((err) => {
+            deps.log.warn({ err, taskId: id }, 'Failed to remove resume folder')
+          })
+        }
+      }
 
       const mediaPaths = ids.flatMap((id) => {
         const task = deps.taskManager.getById(id)

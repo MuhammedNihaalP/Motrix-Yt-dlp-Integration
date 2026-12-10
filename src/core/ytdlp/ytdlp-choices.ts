@@ -22,13 +22,37 @@ export interface YtdlpInfo {
   formats?: unknown
 }
 
+/** How yt-dlp.exe downloads a row by itself (other sites, mp3). */
+export interface DirectPlan {
+  /** yt-dlp -f value, for example "hls-720" or "hls-1035+hls-audio0-medium". */
+  formatSpec: string
+  /** Extension of the file yt-dlp writes, without the dot. */
+  ext: string
+  /** Parallel pieces for chunked (HLS/DASH) streams: yt-dlp -N. */
+  fragments?: number
+  /** Audio rows: convert to this format. */
+  audioFormat?: 'mp3'
+}
+
 export interface Choice {
   row: YtdlpRow
-  /** Streams whose exact size can be checked. Set only when the plan is pinned. */
+  /**
+   * Plain file streams the engine can download with many connections.
+   * YouTube: video + audio. Other sites: one file, or a video + audio pair.
+   */
   streams?: YtdlpFormat[]
+  /** Other sites: how yt-dlp.exe downloads this row by itself. */
+  direct?: DirectPlan
+  /**
+   * Other sites: the row is HLS. The engine downloads the playlist pieces with
+   * many connections (video playlist and, for a video-only stream, audio).
+   */
+  hls?: { video: YtdlpFormat; audio?: YtdlpFormat }
 }
 
 const MAX_VIDEO_CHOICES = 8
+/** Parallel pieces for chunked streams (same as the engine's 16 connections). */
+export const CHUNKED_PIECES = 16
 
 export function isDirectStream(f: YtdlpFormat): boolean {
   return !/m3u8|dash|f4m|ism/i.test(`${f.protocol ?? ''} ${f.url ?? ''}`)
@@ -210,4 +234,194 @@ export function buildAudioChoices(info: YtdlpInfo, youtube: boolean): Choice[] {
     },
   })
   return choices
+}
+
+// ---------------------------------------------------------------------------
+// Other sites (5c). YouTube keeps the functions above.
+// ---------------------------------------------------------------------------
+
+// Containers we can name a file with. Others are not shown.
+const VIDEO_EXTS = new Set([
+  'mp4',
+  'webm',
+  'mkv',
+  'mov',
+  'avi',
+  'ogv',
+  'm4v',
+  'flv',
+  '3gp',
+])
+
+// Containers the engine can write as one plain file (see ffmpeg-service.ts).
+const ENGINE_SINGLE_EXTS = new Set([
+  'mp4',
+  'webm',
+  'mkv',
+  'mov',
+  'm4v',
+  'flv',
+  'avi',
+  'ogv',
+])
+
+/** A plain https file: many connections are possible. HLS and DASH are chunked. */
+function isPlainHttp(f: YtdlpFormat): boolean {
+  return (
+    Boolean(f.url) &&
+    /^https?:\/\//i.test(f.url ?? '') &&
+    isDirectStream(f) &&
+    (!f.protocol || /^https?$/i.test(f.protocol))
+  )
+}
+
+/** An HLS playlist link the engine can read. */
+function isHlsStream(f: YtdlpFormat): boolean {
+  return (
+    Boolean(f.url) &&
+    /^https?:\/\//i.test(f.url ?? '') &&
+    /m3u8/i.test(f.protocol ?? '')
+  )
+}
+
+/** Best item by score. On a tie the later one wins (yt-dlp lists worst to best). */
+function bestOf<T>(list: T[], score: (item: T) => number): T | undefined {
+  let best: T | undefined
+  let bestScore = Number.NEGATIVE_INFINITY
+  for (const item of list) {
+    const value = score(item)
+    if (value >= bestScore) {
+      best = item
+      bestScore = value
+    }
+  }
+  return best
+}
+
+interface Plan {
+  video: YtdlpFormat
+  audio?: YtdlpFormat
+}
+
+/**
+ * Rows for sites other than YouTube. A codec that yt-dlp reports as unknown
+ * counts as "present" (archive.org and TED give plain mp4 files that way);
+ * only 'none' means the stream is missing.
+ */
+export function buildOtherChoices(info: YtdlpInfo): {
+  video: Choice[]
+  audio: Choice[]
+} {
+  const formats = getFormats(info).filter((f) => Boolean(f.format_id))
+  const bytesOf = makeBytesOf(info)
+  const abrOf = (f: YtdlpFormat) => f.abr ?? f.tbr ?? 0
+  const audioOnly = formats.filter(
+    (f) => f.vcodec === 'none' && f.acodec !== 'none'
+  )
+  const videoLike = formats.filter(
+    (f) => f.vcodec !== 'none' && VIDEO_EXTS.has(f.ext ?? '')
+  )
+
+  // Formats with a height make the rows. Formats without one only make a
+  // single "best available" row when nothing has a height.
+  const withHeight = videoLike.filter((f) => Boolean(f.height))
+  const pool = withHeight.length > 0 ? withHeight : videoLike
+  const heights: Array<number | null> =
+    withHeight.length > 0
+      ? [...new Set(withHeight.map((f) => f.height as number))].sort(
+          (a, b) => b - a
+        )
+      : videoLike.length > 0
+        ? [null]
+        : []
+
+  const pickAudio = (wantPlain: boolean): YtdlpFormat | undefined => {
+    const plainOnes = audioOnly.filter(isPlainHttp)
+    const from = wantPlain && plainOnes.length > 0 ? plainOnes : audioOnly
+    return bestOf(from, (a) => abrOf(a) + (a.ext === 'm4a' ? 0.5 : 0))
+  }
+  const plainOf = (p: Plan) =>
+    isPlainHttp(p.video) && (!p.audio || isPlainHttp(p.audio))
+  const score = (p: Plan) =>
+    (plainOf(p) ? 1e7 : 0) +
+    (p.video.ext === 'mp4' ? 1e4 : 0) +
+    (p.video.vcodec?.startsWith('avc') ? 5e3 : 0) +
+    (p.video.tbr ?? 0)
+
+  const video: Choice[] = []
+  for (const height of heights.slice(0, MAX_VIDEO_CHOICES)) {
+    const all = pool.filter((f) =>
+      height === null ? !f.height : f.height === height
+    )
+    const plans: Plan[] = []
+    for (const f of all) {
+      if (f.acodec !== 'none') {
+        plans.push({ video: f })
+      } else {
+        const audio = pickAudio(isPlainHttp(f))
+        if (audio) plans.push({ video: f, audio })
+      }
+    }
+    const plan = bestOf(plans, score)
+    if (!plan) continue
+    const { video: v, audio: a } = plan
+    const plain = plainOf(plan)
+    // A video + audio pair is joined into mp4. One file keeps its own container.
+    const ext = a ? 'mp4' : (v.ext ?? 'mp4')
+    const size = bytesOf(v) + (a ? bytesOf(a) : 0)
+    // The engine only copies (never converts). One file keeps its container
+    // (the engine knows these extensions); a pair is joined into mp4.
+    const engineOk =
+      plain &&
+      (a
+        ? v.ext === 'mp4' && (a.ext === 'm4a' || a.ext === 'mp4')
+        : ENGINE_SINGLE_EXTS.has(v.ext ?? ''))
+    video.push({
+      row: {
+        id: height ? `v-${height}` : 'v-best',
+        kind: 'video',
+        height,
+        codec: codecLabel(ext, v.vcodec),
+        size: size > 0 ? size : null,
+        sizeExact: false,
+      },
+      ...(engineOk ? { streams: a ? [v, a] : [v] } : {}),
+      ...(isHlsStream(v) && (!a || isHlsStream(a))
+        ? { hls: a ? { video: v, audio: a } : { video: v } }
+        : {}),
+      direct: {
+        formatSpec: a ? `${v.format_id}+${a.format_id}` : (v.format_id ?? ''),
+        ext,
+        ...(plain ? {} : { fragments: CHUNKED_PIECES }),
+      },
+    })
+  }
+
+  // mp3: yt-dlp.exe downloads the audio and ffmpeg converts it. With no
+  // audio-only stream it takes the smallest file that has sound.
+  const audio: Choice[] = []
+  const withSound = videoLike.filter((f) => f.acodec !== 'none')
+  if (audioOnly.length > 0 || withSound.length > 0) {
+    const bestAudio = bestOf(audioOnly, abrOf)
+    const source =
+      bestAudio ?? bestOf(withSound, (f) => -(f.tbr ?? f.height ?? 0))
+    const bytes = bestAudio ? bytesOf(bestAudio) : 0
+    audio.push({
+      row: {
+        id: 'a-mp3',
+        kind: 'audio',
+        height: null,
+        codec: 'mp3',
+        size: bytes > 0 ? bytes : null,
+        sizeExact: false,
+      },
+      direct: {
+        formatSpec: 'ba/w',
+        ext: 'mp3',
+        audioFormat: 'mp3',
+        ...(source && !isPlainHttp(source) ? { fragments: CHUNKED_PIECES } : {}),
+      },
+    })
+  }
+  return { video, audio }
 }

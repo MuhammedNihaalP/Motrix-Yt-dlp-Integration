@@ -9,6 +9,10 @@ const YTDLP_SOURCES = [
   { host: 'threads.net', ready: false },
   { host: 'threads.com', ready: false },
   { host: 'tiktok.com', ready: false },
+  // 5c: ready is true only after the site is tested.
+  { host: 'dailymotion.com', ready: true },
+  { host: 'dai.ly', ready: true },
+  { host: 'ted.com', ready: true },
 ]
 
 /** A link the Yt-dlp tab can really download. */

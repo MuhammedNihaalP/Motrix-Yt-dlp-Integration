@@ -252,6 +252,10 @@ export class BridgeReceiver {
         decryptor: new SegmentDecryptor(),
         assemble: assembleSegments,
         makeFfmpeg: () => new FfmpegService(),
+        resumeTmpRoot: tmpRoot,
+        checkpointStatus: (outputPath: string) =>
+          deps.segmentAria2.getCheckpointStatus?.(outputPath) ??
+          Promise.resolve(null),
         mkdtemp: async () => {
           // mkdtemp requires its PARENT to exist. tmpRoot (app temp/motrix-media)
           // is not created anywhere else, so ensure it first — otherwise the

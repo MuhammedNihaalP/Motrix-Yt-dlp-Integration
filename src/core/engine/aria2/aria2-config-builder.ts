@@ -233,9 +233,9 @@ export class Aria2ConfigBuilder {
     )
     const sqliteActive =
       hasSqlitePersistence && settings.sqlite3Persistence === true
-    if (!sqliteActive) {
-      args.push('--auto-save-interval=10')
-    }
+    // Also with SQLite on: the fork follows this interval, so a hard kill
+    // (End task, power loss) loses at most about 10 seconds of progress.
+    args.push('--auto-save-interval=10')
     if (loadTextSession && !sqliteActive) {
       args.push(`--input-file=${this.saveSessionPath}`)
     } else if (this.configuredInputFile) {

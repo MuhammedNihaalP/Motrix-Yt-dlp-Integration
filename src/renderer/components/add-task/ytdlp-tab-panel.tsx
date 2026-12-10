@@ -186,16 +186,31 @@ export function YtdlpTabPanel({
   }, [done, navRows, ticked, mode, onSelectionChange])
 
   // Put the keyboard on the table when a search ends or the tab opens.
+  // preventScroll: while the window is still growing, a normal focus would
+  // scroll the whole form and the user would see it slide.
   useEffect(() => {
-    if (isYtdlpTab(tab) && phase.name === 'done') tableRef.current?.focus()
+    if (isYtdlpTab(tab) && phase.name === 'done')
+      tableRef.current?.focus({ preventScroll: true })
   }, [tab, phase])
   useEffect(() => {
-    if (phase.name === 'done') tableRef.current?.focus()
+    if (phase.name === 'done') tableRef.current?.focus({ preventScroll: true })
   }, [phase])
 
+  // Keep the active row inside the table box. This moves only the table box.
+  // scrollIntoView would also move the whole form while the window grows.
   useEffect(() => {
     if (!activeRowId) return
-    rowRefs.current.get(activeRowId)?.scrollIntoView?.({ block: 'nearest' })
+    const box = tableRef.current
+    const row = rowRefs.current.get(activeRowId)
+    if (!box || !row) return
+    const boxRect = box.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    const headerHeight = 36
+    if (rowRect.top < boxRect.top + headerHeight) {
+      box.scrollTop -= boxRect.top + headerHeight - rowRect.top
+    } else if (rowRect.bottom > boxRect.bottom) {
+      box.scrollTop += rowRect.bottom - boxRect.bottom
+    }
   }, [activeRowId])
 
   const searching = phase.name === 'searching'
