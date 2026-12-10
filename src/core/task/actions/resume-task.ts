@@ -3,8 +3,8 @@ import {
   resumeYtdlpDirect,
   resumeYtdlpRestart,
 } from '@core/ytdlp/ytdlp-direct-registry'
-import { isYtdlpDirectTask } from '@shared/types/task-actions'
 import { TaskStatus } from '@shared/types/task'
+import { isYtdlpDirectTask } from '@shared/types/task-actions'
 import { readYtdlpRestart } from '@shared/types/ytdlp-restart'
 import {
   commitTaskUpdate,

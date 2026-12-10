@@ -17,11 +17,6 @@ import { getLogger } from '@core/logger'
 import type { assembleSegments } from '@core/media/segment-assembler'
 import type { SegmentDecryptor } from '@core/media/segment-decryptor'
 import type { SegmentPlan } from '@core/media/segment-plan'
-import {
-  isResumeDirName,
-  readYtdlpRestart,
-  type YtdlpRestartInfo,
-} from '@shared/types/ytdlp-restart'
 import type { MediaPhase } from '@shared/schemas/media-progress'
 import type { SourceMeta } from '@shared/types/task'
 import {
@@ -36,6 +31,11 @@ import {
 } from '@shared/types/task'
 import type { TaskActivityRecorder } from '@shared/types/task-activity'
 import type { TaskOccurrence } from '@shared/types/task-occurrence'
+import {
+  isResumeDirName,
+  readYtdlpRestart,
+  type YtdlpRestartInfo,
+} from '@shared/types/ytdlp-restart'
 import { finiteProgress } from '@shared/utils/media-progress'
 import {
   buildTerminalOccurrence,

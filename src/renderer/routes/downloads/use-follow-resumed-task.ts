@@ -29,9 +29,7 @@ export function useFollowResumedTask(tasks: readonly DownloadTask[]): void {
     const current = tasks.find((task) => committedIds.has(task.id))
     if (current) {
       const key = readYtdlpRestart(current)?.tmpDirName
-      followed.current = key
-        ? { id: current.id, key, inspectorVisible }
-        : null
+      followed.current = key ? { id: current.id, key, inspectorVisible } : null
       return
     }
 

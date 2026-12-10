@@ -33,7 +33,6 @@ import {
   usePlatformServices,
 } from '@renderer/platform/services'
 import { Commands } from '@shared/protocol/commands'
-import { hasYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import { Queries } from '@shared/protocol/queries'
 import {
   type AddTaskFormValues,
@@ -46,6 +45,7 @@ import {
   type TorrentQueueAdvanceResult,
 } from '@shared/schemas/add-task'
 import type { YtdlpDownloadResult } from '@shared/schemas/ytdlp'
+import { hasYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import {
   useCallback,
   useEffect,

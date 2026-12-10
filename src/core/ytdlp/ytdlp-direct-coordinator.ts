@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getLogger } from '@core/logger'
@@ -33,7 +33,12 @@ import {
 import type { TaskActivityRecorder } from '@shared/types/task-activity'
 import type { TaskOccurrence } from '@shared/types/task-occurrence'
 import { registerYtdlpDirectController } from './ytdlp-direct-registry'
-import { cleanText, cleanYtDlpError, killTree } from './ytdlp-runner'
+import {
+  cleanText,
+  cleanYtDlpError,
+  cookieArgs,
+  killTree,
+} from './ytdlp-runner'
 
 const log = getLogger('ytdlp-direct')
 const TICK_MS = 1000
@@ -54,6 +59,8 @@ export interface YtdlpDirectJob {
   fragments?: number
   /** Audio rows: what yt-dlp converts to. Default opus. */
   audioFormat?: 'opus' | 'mp3'
+  /** The yt-dlp cookies setting. Not saved with the task; read again at each start. */
+  cookies?: string
 }
 
 export interface YtdlpDirectDeps {
@@ -77,7 +84,11 @@ export interface YtdlpDirectDeps {
   publishTaskUpdate: () => void
   publishTaskUpdateNow: () => void
   /** Finds yt-dlp and ffmpeg again, for a resume after the app was restarted. */
-  resolveTools?: () => Promise<{ exe: string; ffmpegPath: string } | null>
+  resolveTools?: () => Promise<{
+    exe: string
+    ffmpegPath: string
+    cookies?: string
+  } | null>
 }
 
 interface RunState {
@@ -191,6 +202,7 @@ function buildArgs(job: YtdlpDirectJob): string[] {
     job.formatSpec,
     '--ffmpeg-location',
     job.ffmpegPath,
+    ...cookieArgs(job.cookies),
   ]
   // Chunked streams (HLS/DASH): download several pieces at the same time.
   if (job.fragments && job.fragments > 1) {
@@ -214,7 +226,10 @@ function buildArgs(job: YtdlpDirectJob): string[] {
 }
 
 /** The part of a job that is saved with the task, so a restart can rebuild it. */
-type SavedJob = Omit<YtdlpDirectJob, 'taskId' | 'exe' | 'ffmpegPath'>
+type SavedJob = Omit<
+  YtdlpDirectJob,
+  'taskId' | 'exe' | 'ffmpegPath' | 'cookies'
+>
 
 function readSavedJob(task: DownloadTask): SavedJob | null {
   for (const instance of task.instances) {
@@ -235,7 +250,8 @@ function readSavedJob(task: DownloadTask): SavedJob | null {
         mode: j.mode,
         saveDir: j.saveDir,
         finalName: j.finalName,
-        expectedBytes: typeof j.expectedBytes === 'number' ? j.expectedBytes : 0,
+        expectedBytes:
+          typeof j.expectedBytes === 'number' ? j.expectedBytes : 0,
         ...(typeof j.fragments === 'number' && j.fragments > 1
           ? { fragments: j.fragments }
           : {}),
@@ -330,9 +346,7 @@ export class YtdlpDirectCoordinator {
       )
     )
     if (this.deps.parentTaskCreated) {
-      await this.deps.parentTaskCreated(task, () =>
-        this.deps.persistTask(task)
-      )
+      await this.deps.parentTaskCreated(task, () => this.deps.persistTask(task))
     }
     const run = newRun(0)
     this.running.set(job.taskId, run)

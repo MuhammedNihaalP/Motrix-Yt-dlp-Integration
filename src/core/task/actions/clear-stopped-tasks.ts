@@ -145,7 +145,7 @@ export async function clearStoppedTasks(
 
       if (ids.length === 0) return 0
 
-            // A paused yt-dlp task keeps a resume folder on disk. cancelMedia deletes
+      // A paused yt-dlp task keeps a resume folder on disk. cancelMedia deletes
       // it, and the task must still be in the task list when it runs.
       for (const id of ids) {
         const task = deps.taskManager.getById(id)

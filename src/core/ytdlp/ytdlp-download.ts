@@ -5,9 +5,9 @@ import {
 } from '@core/bridge-receiver/submit-download-adapter'
 import { newTaskId } from '@core/lib/ids'
 import { admitHttpSource } from '@core/task/source-admission'
+import type { YtdlpRestartInfo } from '@shared/types/ytdlp-restart'
 import { fetchPlaylistText } from './ytdlp-playlist'
 import type { StoredSearch } from './ytdlp-session-store'
-import type { YtdlpRestartInfo } from '@shared/types/ytdlp-restart'
 
 export interface YtdlpAudioJob {
   taskId: string
@@ -62,6 +62,8 @@ export interface YtdlpDownloadDeps {
   ) => Promise<string>
   /** Resume folder of the task being restarted, so its pieces are reused. */
   resumeTmpDirName?: string
+  /** The yt-dlp cookies setting is on: other sites go through yt-dlp.exe only. */
+  cookiesSet?: boolean
 }
 
 export interface YtdlpDownloadOutcome {
@@ -167,7 +169,14 @@ export async function startYtdlpDownloads(
           url: admitHttpSource(stream.url),
           headers: stripHopByHopHeaders(stream.http_headers ?? {}),
           ...(search.url
-            ? { ytdlpRestart: { pageUrl: search.url, mode, rowId: id, ...resumeExtra } }
+            ? {
+                ytdlpRestart: {
+                  pageUrl: search.url,
+                  mode,
+                  rowId: id,
+                  ...resumeExtra,
+                },
+              }
             : {}),
           ...(search.durationSec !== undefined
             ? { durationSec: search.durationSec }
@@ -194,7 +203,12 @@ export async function startYtdlpDownloads(
       // and knows the real progress. If it cannot take the playlist (live, an
       // unsupported encryption, a fetch problem), yt-dlp.exe does it below.
       const hlsRow = choice.hls
-      if (hlsRow?.video.url && deps.dispatchHls && search.url) {
+      if (
+        hlsRow?.video.url &&
+        deps.dispatchHls &&
+        search.url &&
+        !deps.cookiesSet
+      ) {
         try {
           const fetchPlaylist = deps.fetchPlaylist ?? fetchPlaylistText
           const videoHeaders = stripHopByHopHeaders(
@@ -245,7 +259,10 @@ export async function startYtdlpDownloads(
       // YouTube: yt-dlp.exe only for small rows.
       const engineReady = streams.length > 0 && streams.every((s) => s.url)
       const bigPlain =
-        engineReady && typeof size === 'number' && size >= DIRECT_MAX_BYTES
+        !deps.cookiesSet &&
+        engineReady &&
+        typeof size === 'number' &&
+        size >= DIRECT_MAX_BYTES
       const { dispatchDirect } = deps
       const pageUrl = search.url
       if (
@@ -282,7 +299,14 @@ export async function startYtdlpDownloads(
           url: admitHttpSource(only.url),
           headers: stripHopByHopHeaders(only.http_headers ?? {}),
           ...(search.url
-            ? { ytdlpRestart: { pageUrl: search.url, mode, rowId: id, ...resumeExtra } }
+            ? {
+                ytdlpRestart: {
+                  pageUrl: search.url,
+                  mode,
+                  rowId: id,
+                  ...resumeExtra,
+                },
+              }
             : {}),
           ...(search.durationSec !== undefined
             ? { durationSec: search.durationSec }
@@ -306,7 +330,14 @@ export async function startYtdlpDownloads(
         // The name already ends in .webm or .mp4, so this value is not used for the name.
         container: mode === 'webm' ? 'mkv' : 'mp4',
         ...(search.url
-          ? { ytdlpRestart: { pageUrl: search.url, mode, rowId: id, ...resumeExtra } }
+          ? {
+              ytdlpRestart: {
+                pageUrl: search.url,
+                mode,
+                rowId: id,
+                ...resumeExtra,
+              },
+            }
           : {}),
         sourceMeta: null,
         ...(search.durationSec !== undefined

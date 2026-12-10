@@ -6,9 +6,9 @@ import { Input } from '@renderer/components/ui/input'
 import { transport } from '@renderer/lib/transport'
 import { cn } from '@renderer/lib/utils'
 import { Commands } from '@shared/protocol/commands'
-import { isYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import type { AddTaskFormValues } from '@shared/schemas/add-task'
 import type { YtdlpRow, YtdlpSearchResult } from '@shared/schemas/ytdlp'
+import { isYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -110,41 +110,44 @@ export function YtdlpTabPanel({
   const tableRef = useRef<HTMLDivElement>(null)
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
 
-  const runSearch = useCallback(async (url: string) => {
-    const id = ++requestRef.current
-    setPhase({ name: 'searching' })
-    try {
-      const result = (await transport.invoke(Commands.YtdlpSearch, {
-        url,
-      })) as YtdlpSearchResult
-      if (id !== requestRef.current) return
-      if (result.ok) {
-        setMode(
-          result.mp4.length === 0 && result.webm.length > 0 ? 'webm' : 'mp4'
-        )
-        setTicked(new Set())
-        setActiveId(result.mp4[0]?.id ?? result.audio[0]?.id ?? null)
-        setPhase({ name: 'done', data: result })
-        if (
-          tabRef.current === 'links' &&
-          isYtdlpSourceLink(url) &&
-          switchedLinkRef.current !== url
-        ) {
-          switchedLinkRef.current = url
-          setValue('tab' as never, 'ytdlp' as never, { shouldDirty: true })
+  const runSearch = useCallback(
+    async (url: string) => {
+      const id = ++requestRef.current
+      setPhase({ name: 'searching' })
+      try {
+        const result = (await transport.invoke(Commands.YtdlpSearch, {
+          url,
+        })) as YtdlpSearchResult
+        if (id !== requestRef.current) return
+        if (result.ok) {
+          setMode(
+            result.mp4.length === 0 && result.webm.length > 0 ? 'webm' : 'mp4'
+          )
+          setTicked(new Set())
+          setActiveId(result.mp4[0]?.id ?? result.audio[0]?.id ?? null)
+          setPhase({ name: 'done', data: result })
+          if (
+            tabRef.current === 'links' &&
+            isYtdlpSourceLink(url) &&
+            switchedLinkRef.current !== url
+          ) {
+            switchedLinkRef.current = url
+            setValue('tab' as never, 'ytdlp' as never, { shouldDirty: true })
+          }
+        } else {
+          setPhase({
+            name: 'error',
+            reason: result.reason,
+            message: result.message,
+          })
         }
-      } else {
-        setPhase({
-          name: 'error',
-          reason: result.reason,
-          message: result.message,
-        })
+      } catch {
+        if (id !== requestRef.current) return
+        setPhase({ name: 'error', reason: 'failed' })
       }
-    } catch {
-      if (id !== requestRef.current) return
-      setPhase({ name: 'error', reason: 'failed' })
-    }
-  }, [setValue])
+    },
+    [setValue]
+  )
 
   // Search as soon as a supported link is in the form. On the Links tab,
   // wait until the link looks complete.

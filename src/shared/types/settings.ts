@@ -307,6 +307,8 @@ export interface MediaSettings {
   ffmpegOpTimeoutSec: number
   // Path to user-provided yt-dlp binary; empty string means not set.
   ytdlpBinaryPath: string
+  // yt-dlp cookies: a cookies.txt path, or a browser name (firefox, chrome...). Empty = off.
+  ytdlpCookies: string
 }
 
 export interface ProxySettings {

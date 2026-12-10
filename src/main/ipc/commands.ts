@@ -8,6 +8,7 @@ import type { EngineAdapter } from '@core/engine/engine-adapter'
 import type { EngineSupervisor } from '@core/engine/engine-supervisor'
 import { ENGINE_READY_TIMEOUT_MS } from '@core/engine/engine-supervisor'
 import type { EventBus } from '@core/events/event-bus'
+import { locateFfmpeg } from '@core/ffmpeg/ffmpeg-locator'
 import { canonicalizeSaveDir } from '@core/fs/canonicalize-save-dir'
 import type { GeoIPManager } from '@core/geoip/geo-ip-manager'
 import { createUpdateGeoIPDatabaseHandler } from '@core/geoip/update-geo-ip-database'
@@ -98,16 +99,14 @@ import type { TorrentMetaStore } from '@core/task/torrent-meta-store'
 import { MagnetSelectionTimeout } from '@core/torrent/magnet-selection-timeout'
 import type { MagnetTracker } from '@core/torrent/magnet-tracker'
 import { swapMagnetMetadataForBt } from '@core/torrent/swap-magnet-metadata-for-bt'
-import { locateFfmpeg } from '@core/ffmpeg/ffmpeg-locator'
 import type { TorrentParser } from '@core/torrent/torrent-parser'
 import type { TrackerManager } from '@core/tracker'
 import { YtdlpDirectCoordinator } from '@core/ytdlp/ytdlp-direct-coordinator'
+import { registerYtdlpRestartHandler } from '@core/ytdlp/ytdlp-direct-registry'
 import {
   startYtdlpDownloads,
   type YtdlpDownloadDeps,
 } from '@core/ytdlp/ytdlp-download'
-import { registerYtdlpRestartHandler } from '@core/ytdlp/ytdlp-direct-registry'
-import { readYtdlpRestart } from '@shared/types/ytdlp-restart'
 import { searchYtdlp } from '@core/ytdlp/ytdlp-runner'
 import { getYtdlpSearch } from '@core/ytdlp/ytdlp-session-store'
 import type { NatManager } from '@motrix/nat'
@@ -163,6 +162,7 @@ import { TaskStatus } from '@shared/types/task'
 import { canRetryMagnetMetadata } from '@shared/types/task-actions'
 import type { TaskActivityRecorder } from '@shared/types/task-activity'
 import type { TaskOccurrence } from '@shared/types/task-occurrence'
+import { readYtdlpRestart } from '@shared/types/ytdlp-restart'
 import {
   BrowserWindow,
   dialog,
@@ -189,8 +189,8 @@ import { setLinuxDefaultTorrentHandler } from '../platform/linux-default-apps'
 import { getPortableProfile } from '../platform/portable-profile'
 import type { createProtocolManager } from '../platform/protocol-manager'
 import { resolveWindowsDefaultAppsSettingsUrl } from '../platform/windows-default-apps'
-import { desktopOperationHandlers } from '../plugin/operation-commands'
 import { resolveElectronFfmpegEnvPath } from '../plugin/ffmpeg-detect-electron'
+import { desktopOperationHandlers } from '../plugin/operation-commands'
 import {
   installManagedFfmpeg,
   resolveVerifiedFfmpeg,
@@ -745,13 +745,15 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     parentTaskCreated: ctx.parentTaskCreated,
     publishTaskUpdate: ctx.publishTaskUpdate,
     publishTaskUpdateNow: ctx.publishTaskUpdateNow,
-        resolveTools: async () => {
+    resolveTools: async () => {
       const ffmpegPath = await resolveYtdlpFfmpeg()
       const exe = settingsManager
         .getMedia()
         .ytdlpBinaryPath.trim()
         .replace(/^"(.*)"$/, '$1')
-      return ffmpegPath && exe ? { exe, ffmpegPath } : null
+      return ffmpegPath && exe
+        ? { exe, ffmpegPath, cookies: settingsManager.getMedia().ytdlpCookies }
+        : null
     },
   })
   process.once('exit', () => ytdlpDirect.stopAll())
@@ -769,6 +771,7 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
   }
   const buildYtdlpDownloadDeps = (saveDir: string): YtdlpDownloadDeps => ({
     saveDir,
+    cookiesSet: settingsManager.getMedia().ytdlpCookies.trim() !== '',
     pickName: (dir, desired) => finalNamePicker.pick(dir, desired),
     dispatch: async (adapted) => {
       const mux = bridgeManager.current?.muxPipeline
@@ -838,7 +841,12 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
         .getMedia()
         .ytdlpBinaryPath.trim()
         .replace(/^"(.*)"$/, '$1')
-      return ytdlpDirect.start({ ...job, exe, ffmpegPath })
+      return ytdlpDirect.start({
+        ...job,
+        exe,
+        ffmpegPath,
+        cookies: settingsManager.getMedia().ytdlpCookies,
+      })
     },
   })
 
@@ -848,13 +856,18 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     const task = ctx.taskManager.getById(taskId)
     const info = task ? readYtdlpRestart(task) : null
     if (!task || !info) return false
+    const mediaSettings = settingsManager.getMedia()
     const found = await searchYtdlp(
-      settingsManager.getMedia().ytdlpBinaryPath,
-      info.pageUrl
+      mediaSettings.ytdlpBinaryPath,
+      info.pageUrl,
+      mediaSettings.ytdlpCookies
     )
     if (!found.ok) {
-      const why = 'message' in found && found.message ? found.message : found.reason
-      throw new Error(`Could not search the page again (${why}). Try Resume later.`)
+      const why =
+        'message' in found && found.message ? found.message : found.reason
+      throw new Error(
+        `Could not search the page again (${why}). Try Resume later.`
+      )
     }
     const search = getYtdlpSearch(found.searchId)
     if (!search) return false
@@ -881,22 +894,15 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
         cancelMedia: () => Promise.resolve(),
       }
     )
-    const result = await startYtdlpDownloads(
-      search,
-      info.mode,
-      [info.rowId],
-      {
-        ...buildYtdlpDownloadDeps(saveDir),
-        ...(info.tmpDirName ? { resumeTmpDirName: info.tmpDirName } : {}),
-      }
-    )
+    const result = await startYtdlpDownloads(search, info.mode, [info.rowId], {
+      ...buildYtdlpDownloadDeps(saveDir),
+      ...(info.tmpDirName ? { resumeTmpDirName: info.tmpDirName } : {}),
+    })
     if (result.started === 0 && result.firstError) throw result.firstError
     return true
   })
 
   const saveDirPickersInFlight = new WeakSet<WebContents>()
-  
-
 
   const directoryPreferences =
     createDirectoryPreferencesHandlers(settingsManager)
@@ -971,7 +977,12 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
 
     [Commands.YtdlpSearch]: async (payload: unknown) => {
       const { url } = ytdlpSearchRequestSchema.parse(payload)
-      return searchYtdlp(settingsManager.getMedia().ytdlpBinaryPath, url)
+      const mediaSettings = settingsManager.getMedia()
+      return searchYtdlp(
+        mediaSettings.ytdlpBinaryPath,
+        url,
+        mediaSettings.ytdlpCookies
+      )
     },
 
     [Commands.YtdlpDownload]: async (payload: unknown) => {

@@ -1,7 +1,7 @@
 import { assertLegacyTaskNotActivated } from '@core/legacy-import/legacy-task-policy'
 import { pauseYtdlpDirect } from '@core/ytdlp/ytdlp-direct-registry'
-import { isYtdlpDirectTask } from '@shared/types/task-actions'
 import { TaskStatus } from '@shared/types/task'
+import { isYtdlpDirectTask } from '@shared/types/task-actions'
 import type { EngineAdapter } from '../../engine/engine-adapter'
 import {
   commitTaskUpdate,

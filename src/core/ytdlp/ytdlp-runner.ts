@@ -43,12 +43,13 @@ export function cleanText(value: unknown): string {
 }
 
 export function cleanYtDlpError(stderr: string): string {
-  const lines = stderr
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.startsWith('ERROR:'))
-  const last = lines.at(-1)
-  return last ? last.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '') : ''
+  const lines = stderr.split('\n').map((l) => l.trim())
+  const last = lines.filter((l) => l.startsWith('ERROR:')).at(-1)
+  if (last) return last.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, '')
+  // Option mistakes (for example an unknown browser name) are printed as
+  // "yt-dlp: error: ...", without the ERROR: prefix.
+  const usage = lines.filter((l) => /^\S+: error: /.test(l)).at(-1)
+  return usage ? usage.replace(/^\S+: error:\s*/, '') : ''
 }
 
 export function isProbablyUrl(input: string): boolean {
@@ -58,6 +59,17 @@ export function isProbablyUrl(input: string): boolean {
   } catch {
     return false
   }
+}
+
+// Cookies setting: a path ending in .txt is a cookies file; anything else is a
+// browser name (firefox, chrome, edge...). Empty means off. The "=" form keeps
+// the value as one argument, so it can never be read as another option.
+export function cookieArgs(raw: string | undefined): string[] {
+  const value = (raw ?? '').trim().replace(/^"(.*)"$/, '$1')
+  if (!value || value.includes('\0')) return []
+  return /\.txt$/i.test(value)
+    ? [`--cookies=${value}`]
+    : [`--cookies-from-browser=${value}`]
 }
 
 // yt-dlp.exe starts helper processes on Windows, so end the whole tree.
@@ -121,9 +133,9 @@ async function buildResult(
   const webm = youtube
     ? buildVideoChoices(info, 'webm', youtube).filter(isDownloadable)
     : []
-  const audio = (
-    other ? other.audio : buildAudioChoices(info, true)
-  ).filter(isDownloadableAudio)
+  const audio = (other ? other.audio : buildAudioChoices(info, true)).filter(
+    isDownloadableAudio
+  )
   const all: Choice[] = [...mp4, ...webm, ...audio]
   const refined = youtube ? await refineSizes(all) : all
   // Keep our own stream list and direct plan. Only the size comes from the size check.
@@ -163,7 +175,8 @@ async function buildResult(
 
 export function searchYtdlp(
   binaryPath: string,
-  rawUrl: string
+  rawUrl: string,
+  cookies = ''
 ): Promise<YtdlpSearchResult> {
   const exe = binaryPath.trim().replace(/^"(.*)"$/, '$1')
   if (!exe) return Promise.resolve({ ok: false, reason: 'no-path' })
@@ -195,6 +208,7 @@ export function searchYtdlp(
           '-J',
           '--no-playlist',
           '--no-warnings',
+          ...cookieArgs(cookies),
           url,
         ],
         { windowsHide: true }

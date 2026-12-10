@@ -21,7 +21,6 @@ import {
   getTaskEta,
   getTaskSpeed,
   getTaskTimestamp,
-  isTaskEtaApplicable,
   isTaskSpeedApplicable,
 } from './task-column-values'
 import { TaskProgress } from './task-progress'
@@ -106,11 +105,7 @@ function TaskRowBase({
       : uploadSpeed === null
         ? unknownMetric
         : formatSpeed(uploadSpeed),
-    eta: !isTaskEtaApplicable(task)
-      ? null
-      : eta === null
-        ? unknownMetric
-        : formatDurationHMS(eta),
+    eta: eta === null ? null : formatDurationHMS(eta),
     connections: getTaskConnections(task),
     createdAt: (
       <TaskTimestamp timestamp={getTaskTimestamp(task, 'createdAt')} />

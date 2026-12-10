@@ -1359,7 +1359,7 @@ export class SessionManager {
       // hls seg instance could hold a lone segment uri that reAdd would bogusly
       // createDownload). Keep a pre-existing coordinator Error message; otherwise
       // mark a clear "interrupted by restart, re-add to retry" error.
-           if (isMediaKind(pair.task.kind)) {
+      if (isMediaKind(pair.task.kind)) {
         if (pair.instances.some((i) => i.payload?.ytdlpDirect === true)) {
           const task = await this.pauseYtdlpDirectFromPair(pair)
           this.taskManager.set(task.id, task)

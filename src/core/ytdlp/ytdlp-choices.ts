@@ -419,7 +419,9 @@ export function buildOtherChoices(info: YtdlpInfo): {
         formatSpec: 'ba/w',
         ext: 'mp3',
         audioFormat: 'mp3',
-        ...(source && !isPlainHttp(source) ? { fragments: CHUNKED_PIECES } : {}),
+        ...(source && !isPlainHttp(source)
+          ? { fragments: CHUNKED_PIECES }
+          : {}),
       },
     })
   }

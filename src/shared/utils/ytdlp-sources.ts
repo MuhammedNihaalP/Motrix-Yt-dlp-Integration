@@ -5,7 +5,7 @@ const YTDLP_SOURCES = [
   { host: 'youtube-nocookie.com', ready: true },
   { host: 'x.com', ready: false },
   { host: 'twitter.com', ready: false },
-  { host: 'instagram.com', ready: false },
+  { host: 'instagram.com', ready: true },
   { host: 'threads.net', ready: false },
   { host: 'threads.com', ready: false },
   { host: 'tiktok.com', ready: false },
