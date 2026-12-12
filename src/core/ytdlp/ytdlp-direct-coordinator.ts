@@ -37,6 +37,7 @@ import {
   cleanText,
   cleanYtDlpError,
   cookieArgs,
+  proxyArgs,
   killTree,
 } from './ytdlp-runner'
 
@@ -61,6 +62,9 @@ export interface YtdlpDirectJob {
   audioFormat?: 'opus' | 'mp3'
   /** The yt-dlp cookies setting. Not saved with the task; read again at each start. */
   cookies?: string
+  /** Proxy URL for yt-dlp. Not saved with the task; read again at each start. */
+  proxy?: string
+  rowId?: string
 }
 
 export interface YtdlpDirectDeps {
@@ -84,10 +88,11 @@ export interface YtdlpDirectDeps {
   publishTaskUpdate: () => void
   publishTaskUpdateNow: () => void
   /** Finds yt-dlp and ffmpeg again, for a resume after the app was restarted. */
-  resolveTools?: () => Promise<{
+  resolveTools?: (pageUrl?: string) => Promise<{
     exe: string
     ffmpegPath: string
     cookies?: string
+    proxy?: string
   } | null>
 }
 
@@ -203,6 +208,7 @@ function buildArgs(job: YtdlpDirectJob): string[] {
     '--ffmpeg-location',
     job.ffmpegPath,
     ...cookieArgs(job.cookies),
+    ...proxyArgs(job.proxy),
   ]
   // Chunked streams (HLS/DASH): download several pieces at the same time.
   if (job.fragments && job.fragments > 1) {
@@ -228,7 +234,7 @@ function buildArgs(job: YtdlpDirectJob): string[] {
 /** The part of a job that is saved with the task, so a restart can rebuild it. */
 type SavedJob = Omit<
   YtdlpDirectJob,
-  'taskId' | 'exe' | 'ffmpegPath' | 'cookies'
+  'taskId' | 'exe' | 'ffmpegPath' | 'cookies' | 'proxy'
 >
 
 function readSavedJob(task: DownloadTask): SavedJob | null {
@@ -258,6 +264,7 @@ function readSavedJob(task: DownloadTask): SavedJob | null {
         ...(j.audioFormat === 'mp3' || j.audioFormat === 'opus'
           ? { audioFormat: j.audioFormat }
           : {}),
+        ...(typeof j.rowId === 'string' && j.rowId ? { rowId: j.rowId } : {}),
       }
     }
   }
@@ -312,6 +319,7 @@ export class YtdlpDirectCoordinator {
           expectedBytes: job.expectedBytes,
           ...(job.fragments ? { fragments: job.fragments } : {}),
           ...(job.audioFormat ? { audioFormat: job.audioFormat } : {}),
+          ...(job.rowId ? { rowId: job.rowId } : {}),
         },
       },
       createdAt: now,
@@ -439,7 +447,7 @@ export class YtdlpDirectCoordinator {
     if (!task || task.status !== TaskStatus.Paused) return false
     const saved = readSavedJob(task)
     if (!saved || !this.deps.resolveTools) return false
-    const tools = await this.deps.resolveTools()
+    const tools = await this.deps.resolveTools(saved.pageUrl)
     if (!tools) return false
     const job: YtdlpDirectJob = { taskId, ...saved, ...tools }
     const download = task.mediaProgress?.download

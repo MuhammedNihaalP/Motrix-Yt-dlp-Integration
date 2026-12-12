@@ -107,6 +107,7 @@ import {
   startYtdlpDownloads,
   type YtdlpDownloadDeps,
 } from '@core/ytdlp/ytdlp-download'
+import { ytdlpProxyFor, ytdlpProxySet } from '@core/ytdlp/ytdlp-proxy'
 import { searchYtdlp } from '@core/ytdlp/ytdlp-runner'
 import { getYtdlpSearch } from '@core/ytdlp/ytdlp-session-store'
 import type { NatManager } from '@motrix/nat'
@@ -745,14 +746,21 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     parentTaskCreated: ctx.parentTaskCreated,
     publishTaskUpdate: ctx.publishTaskUpdate,
     publishTaskUpdateNow: ctx.publishTaskUpdateNow,
-    resolveTools: async () => {
+    resolveTools: async (pageUrl) => {
       const ffmpegPath = await resolveYtdlpFfmpeg()
       const exe = settingsManager
         .getMedia()
         .ytdlpBinaryPath.trim()
         .replace(/^"(.*)"$/, '$1')
       return ffmpegPath && exe
-        ? { exe, ffmpegPath, cookies: settingsManager.getMedia().ytdlpCookies }
+        ? {
+            exe,
+            ffmpegPath,
+            cookies: settingsManager.getMedia().ytdlpCookies,
+            proxy: pageUrl
+              ? ytdlpProxyFor(settingsManager.getProxy(), pageUrl)
+              : '',
+          }
         : null
     },
   })
@@ -772,6 +780,7 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
   const buildYtdlpDownloadDeps = (saveDir: string): YtdlpDownloadDeps => ({
     saveDir,
     cookiesSet: settingsManager.getMedia().ytdlpCookies.trim() !== '',
+    proxySet: ytdlpProxySet(settingsManager.getProxy()),
     pickName: (dir, desired) => finalNamePicker.pick(dir, desired),
     dispatch: async (adapted) => {
       const mux = bridgeManager.current?.muxPipeline
@@ -846,6 +855,7 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
         exe,
         ffmpegPath,
         cookies: settingsManager.getMedia().ytdlpCookies,
+        proxy: ytdlpProxyFor(settingsManager.getProxy(), job.pageUrl),
       })
     },
   })
@@ -857,10 +867,11 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     const info = task ? readYtdlpRestart(task) : null
     if (!task || !info) return false
     const mediaSettings = settingsManager.getMedia()
-    const found = await searchYtdlp(
+      const found = await searchYtdlp(
       mediaSettings.ytdlpBinaryPath,
       info.pageUrl,
-      mediaSettings.ytdlpCookies
+      mediaSettings.ytdlpCookies,
+      ytdlpProxyFor(settingsManager.getProxy(), info.pageUrl)
     )
     if (!found.ok) {
       const why =
@@ -978,10 +989,11 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     [Commands.YtdlpSearch]: async (payload: unknown) => {
       const { url } = ytdlpSearchRequestSchema.parse(payload)
       const mediaSettings = settingsManager.getMedia()
-      return searchYtdlp(
+        return searchYtdlp(
         mediaSettings.ytdlpBinaryPath,
         url,
-        mediaSettings.ytdlpCookies
+        mediaSettings.ytdlpCookies,
+        ytdlpProxyFor(settingsManager.getProxy(), url)
       )
     },
 

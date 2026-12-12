@@ -33,6 +33,8 @@ export interface YtdlpDirectRequest {
   fragments?: number
   /** Audio rows: what yt-dlp converts to. Default opus. */
   audioFormat?: 'opus' | 'mp3'
+  /** The table row this download came from (used by Redownload). */
+  rowId?: string
 }
 
 /** An HLS download for the engine: the text of the playlists yt-dlp found. */
@@ -64,6 +66,8 @@ export interface YtdlpDownloadDeps {
   resumeTmpDirName?: string
   /** The yt-dlp cookies setting is on: other sites go through yt-dlp.exe only. */
   cookiesSet?: boolean
+  /** Motrix's download proxy is on: every row goes through yt-dlp.exe. */
+  proxySet?: boolean
 }
 
 export interface YtdlpDownloadOutcome {
@@ -125,6 +129,7 @@ export async function startYtdlpDownloads(
             audioOnly: true,
             mode,
             expectedBytes: audioChoice?.row.size ?? 0,
+            rowId: id,
             ...(audioPlan.audioFormat
               ? { audioFormat: audioPlan.audioFormat }
               : {}),
@@ -146,7 +151,7 @@ export async function startYtdlpDownloads(
           deps.dispatchDirect &&
           search.url &&
           stream.format_id &&
-          isSmall(audioChoice?.row.size)
+          (deps.proxySet || isSmall(audioChoice?.row.size))
         ) {
           const direct = await deps.dispatchDirect({
             taskId: newTaskId(),
@@ -157,6 +162,7 @@ export async function startYtdlpDownloads(
             audioOnly: true,
             mode,
             expectedBytes: audioChoice?.row.size ?? 0,
+            rowId: id,
           })
           outcome.started += 1
           outcome.firstTaskId ??= direct.taskId
@@ -207,7 +213,8 @@ export async function startYtdlpDownloads(
         hlsRow?.video.url &&
         deps.dispatchHls &&
         search.url &&
-        !deps.cookiesSet
+        !deps.cookiesSet &&
+        !deps.proxySet
       ) {
         try {
           const fetchPlaylist = deps.fetchPlaylist ?? fetchPlaylistText
@@ -260,6 +267,7 @@ export async function startYtdlpDownloads(
       const engineReady = streams.length > 0 && streams.every((s) => s.url)
       const bigPlain =
         !deps.cookiesSet &&
+        !deps.proxySet &&
         engineReady &&
         typeof size === 'number' &&
         size >= DIRECT_MAX_BYTES
@@ -269,7 +277,7 @@ export async function startYtdlpDownloads(
         dispatchDirect &&
         pageUrl &&
         formatSpec &&
-        (plan ? !bigPlain : isSmall(size))
+        (plan ? !bigPlain : deps.proxySet || isSmall(size))
       ) {
         const direct = await dispatchDirect({
           taskId: newTaskId(),
@@ -280,6 +288,7 @@ export async function startYtdlpDownloads(
           audioOnly: false,
           mode: plan ? 'mp4' : mode,
           expectedBytes: size ?? 0,
+          rowId: id,
           ...(plan?.fragments ? { fragments: plan.fragments } : {}),
         })
         outcome.started += 1

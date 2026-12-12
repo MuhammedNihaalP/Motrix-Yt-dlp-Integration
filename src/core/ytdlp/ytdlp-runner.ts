@@ -72,6 +72,12 @@ export function cookieArgs(raw: string | undefined): string[] {
     : [`--cookies-from-browser=${value}`]
 }
 
+// Proxy URL for yt-dlp. Same "=" form as the cookies: always one argument.
+export function proxyArgs(raw: string | undefined): string[] {
+  const value = (raw ?? '').trim()
+  return value && !value.includes('\0') ? [`--proxy=${value}`] : []
+}
+
 // yt-dlp.exe starts helper processes on Windows, so end the whole tree.
 export function killTree(child: ChildProcess): void {
   if (!child.pid) return
@@ -113,7 +119,8 @@ const isDownloadableAudio = (c: Choice): boolean =>
 
 async function buildResult(
   stdout: string,
-  url: string
+  url: string,
+  proxied = false
 ): Promise<YtdlpSearchResult> {
   let info: YtdlpInfo
   try {
@@ -137,7 +144,7 @@ async function buildResult(
     isDownloadableAudio
   )
   const all: Choice[] = [...mp4, ...webm, ...audio]
-  const refined = youtube ? await refineSizes(all) : all
+  const refined = youtube && !proxied ? await refineSizes(all) : all
   // Keep our own stream list and direct plan. Only the size comes from the size check.
   const merged: Choice[] = all.map((c, i) => ({
     ...c,
@@ -176,7 +183,8 @@ async function buildResult(
 export function searchYtdlp(
   binaryPath: string,
   rawUrl: string,
-  cookies = ''
+  cookies = '',
+  proxy = ''
 ): Promise<YtdlpSearchResult> {
   const exe = binaryPath.trim().replace(/^"(.*)"$/, '$1')
   if (!exe) return Promise.resolve({ ok: false, reason: 'no-path' })
@@ -209,6 +217,7 @@ export function searchYtdlp(
           '--no-playlist',
           '--no-warnings',
           ...cookieArgs(cookies),
+          ...proxyArgs(proxy),
           url,
         ],
         { windowsHide: true }
@@ -260,7 +269,9 @@ export function searchYtdlp(
         })
         return
       }
-      void buildResult(out, url).then(finish, () => finish(READ_FAILED))
+      void buildResult(out, url, proxy !== '').then(finish, () =>
+        finish(READ_FAILED)
+      )
     })
   })
 }
