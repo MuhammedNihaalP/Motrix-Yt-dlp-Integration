@@ -1,7 +1,9 @@
 import type { EngineConnectionSnapshot } from '@shared/schemas/engine-connection'
 import type { DownloadCookie } from '../engine-adapter'
 import type { Aria2LegacyCheckpointImport } from './aria2-legacy-checkpoint'
+import { Aria2NetworkDns, dnsNetworkSignature } from './aria2-network-dns'
 import { Aria2PauseState } from './aria2-pause-state'
+import { BASE_RPC_STARTUP_MS } from './aria2-startup'
 import type { JsonRpcProtocol } from './json-rpc-protocol'
 import type {
   Aria2CheckpointStatus,
@@ -32,7 +34,37 @@ const SECRET_EXEMPT_METHODS = new Set([
   'system.listNotifications',
 ])
 
+// getVersion is also the supervisor heartbeat, so queued downloads and RPC
+// submissions from other clients eventually see a changed network too.
+const DNS_REFRESH_METHODS = new Set([
+  'aria2.addUri',
+  'aria2.addUriWithCookies',
+  'aria2.addTorrent',
+  'aria2.addMetalink',
+  'aria2.retryHttpDownloadV1',
+  'aria2.requeueDownloadResult',
+  'aria2.unpause',
+  'aria2.unpauseAll',
+  'aria2.getVersion',
+])
+
+function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
 export class Aria2RpcClient {
+  private connecting: AbortController | null = null
+  private networkDns: Aria2NetworkDns | null = null
   private notificationHandlers = new Map<string, Set<EventHandler>>()
   private pauseState = new Aria2PauseState()
   private requestSequence = 0
@@ -50,7 +82,8 @@ export class Aria2RpcClient {
   constructor(
     private transport: WebSocketTransport,
     private protocol: JsonRpcProtocol,
-    private secret: string
+    private secret: string,
+    private readonly readDnsNetwork: () => string | null = dnsNetworkSignature
   ) {
     this.protocol.onNotification((method, params) => {
       this.handleNotification(method, params as unknown[])
@@ -59,22 +92,72 @@ export class Aria2RpcClient {
 
   // ─── Connection ──────────────────────────────────────────────
 
-  async connect(port: number, retries = 10, delayMs = 500): Promise<void> {
+  async connect(
+    port: number,
+    {
+      timeoutMs = BASE_RPC_STARTUP_MS,
+      signal,
+    }: { timeoutMs?: number; signal?: AbortSignal } = {}
+  ): Promise<void> {
+    if (this.connecting) throw new Error('RPC connection already in progress')
+    signal?.throwIfAborted()
+    this.networkDns?.disconnect()
+    this.networkDns = null
     this.pauseState.clear()
     this.invalidateTaskMetadata()
     const url = `ws://127.0.0.1:${port}/jsonrpc`
-    for (let attempt = 0; attempt < retries; attempt++) {
-      try {
-        await this.transport.connect(url)
-        return
-      } catch (err) {
-        if (attempt === retries - 1) throw err
-        await new Promise((r) => setTimeout(r, delayMs))
+    const controller = new AbortController()
+    this.connecting = controller
+    const cancel = () => controller.abort(signal?.reason)
+    signal?.addEventListener('abort', cancel, { once: true })
+    const deadline = performance.now() + timeoutMs
+    const timeout = new Error(
+      `aria2 RPC startup timed out after ${timeoutMs}ms`
+    )
+    // One timer bounds every handshake (even a silent TCP peer) and retry.
+    const timer = setTimeout(() => controller.abort(timeout), timeoutMs)
+    try {
+      for (;;) {
+        controller.signal.throwIfAborted()
+        if (performance.now() >= deadline) throw timeout
+        try {
+          await this.transport.connect(url, controller.signal)
+          break
+        } catch (err) {
+          controller.signal.throwIfAborted()
+          const code = (err as NodeJS.ErrnoException).code
+          if (
+            code !== 'ECONNREFUSED' &&
+            code !== 'ECONNRESET' &&
+            code !== 'ETIMEDOUT'
+          )
+            throw err
+          const remaining = deadline - performance.now()
+          if (remaining <= 0) throw timeout
+          await waitForRetry(Math.min(500, remaining), controller.signal)
+        }
       }
+      if (controller.signal.aborted || performance.now() >= deadline) {
+        this.transport.disconnect()
+        throw controller.signal.reason ?? timeout
+      }
+      this.networkDns = new Aria2NetworkDns(
+        this.readDnsNetwork,
+        () => this.getGlobalOption(),
+        (value) =>
+          this.call('aria2.changeGlobalOption', [{ 'async-dns': value }])
+      )
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+      this.connecting = null
     }
   }
 
   disconnect(): void {
+    this.connecting?.abort(new Error('RPC connection cancelled'))
+    this.networkDns?.disconnect()
+    this.networkDns = null
     this.pauseState.clear()
     this.invalidateTaskMetadata()
     this.transport.disconnect()
@@ -99,7 +182,19 @@ export class Aria2RpcClient {
     return this.secret === '' ? params : [`token:${this.secret}`, ...params]
   }
 
+  private refreshNetworkDns(): Promise<void> | null {
+    const dns = this.networkDns
+    return (
+      dns?.refresh()?.then(() => {
+        if (dns !== this.networkDns)
+          throw new Error('aria2 disconnected during DNS refresh')
+      }) ?? null
+    )
+  }
+
   private async call<T>(method: string, params: unknown[]): Promise<T> {
+    const refresh = DNS_REFRESH_METHODS.has(method) && this.refreshNetworkDns()
+    if (refresh) await refresh
     const sequence = ++this.requestSequence
     const finalParams = SECRET_EXEMPT_METHODS.has(method)
       ? params
@@ -297,6 +392,7 @@ export class Aria2RpcClient {
   }
 
   changeGlobalOption(options: Record<string, string>): Promise<'OK'> {
+    if ('async-dns' in options) this.networkDns?.resolverChanging()
     return this.call<'OK'>('aria2.changeGlobalOption', [options])
   }
 
@@ -340,7 +436,26 @@ export class Aria2RpcClient {
 
   // ─── Batch (performance) ─────────────────────────────────────
 
+  private prepareBatchDns(calls: Aria2MethodCall[]): Promise<void> | null {
+    for (const { method, params } of calls) {
+      const options = params[0]
+      if (
+        method === 'aria2.changeGlobalOption' &&
+        options &&
+        typeof options === 'object' &&
+        'async-dns' in options
+      ) {
+        this.networkDns?.resolverChanging()
+      }
+    }
+    return calls.some(({ method }) => DNS_REFRESH_METHODS.has(method))
+      ? this.refreshNetworkDns()
+      : null
+  }
+
   async multicall(calls: Aria2MethodCall[]): Promise<unknown[]> {
+    const refresh = this.prepareBatchDns(calls)
+    if (refresh) await refresh
     const sequence = ++this.requestSequence
     // Each sub-call needs the same secret-injection treatment as a
     // single `call()`. Without it aria2 returns `{faultCode:1,
@@ -374,6 +489,8 @@ export class Aria2RpcClient {
   async multicallSettled(
     calls: Aria2MethodCall[]
   ): Promise<PromiseSettledResult<unknown>[]> {
+    const refresh = this.prepareBatchDns(calls)
+    if (refresh) await refresh
     const sequence = ++this.requestSequence
     const withSecret = calls.map((c) => ({
       method: c.method,

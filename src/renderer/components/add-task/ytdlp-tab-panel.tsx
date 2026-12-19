@@ -379,7 +379,10 @@ export function YtdlpTabPanel({
             }
           }}
           data-testid="ytdlp-link-input"
-          className="h-8 text-xs"
+          className={cn(
+            'h-8 text-xs',
+            done && 'text-foreground/60 focus:text-foreground'
+          )}
           placeholder={t('task.add.ytdlp.linkPlaceholder')}
         />
         <Button

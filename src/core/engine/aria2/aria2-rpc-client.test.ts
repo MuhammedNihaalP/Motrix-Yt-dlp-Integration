@@ -81,6 +81,62 @@ describe('Aria2RpcClient', () => {
     vi.restoreAllMocks()
   })
 
+  describe('startup deadline', () => {
+    const refused = Object.assign(new Error('refused'), {
+      code: 'ECONNREFUSED',
+    })
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    it('connects on the first successful attempt after a slow session restore', async () => {
+      const readyAt = performance.now() + 5200
+      fakeTransport.connect.mockImplementation(async () => {
+        if (performance.now() < readyAt) throw refused
+      })
+      const pending = client.connect(16800)
+      await vi.advanceTimersByTimeAsync(5500)
+      await pending
+      expect(fakeTransport.connect).toHaveBeenCalledTimes(12)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('charges the handshake and final partial retry interval to one budget', async () => {
+      fakeTransport.connect.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        throw refused
+      })
+      const result = expect(
+        client.connect(16800, { timeoutMs: 900 })
+      ).rejects.toThrow('900ms')
+      await vi.advanceTimersByTimeAsync(900)
+      await result
+      expect(fakeTransport.connect).toHaveBeenCalledTimes(2)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('cancels the retry delay on disconnect and never reconnects a stopped engine', async () => {
+      fakeTransport.connect.mockRejectedValue(refused)
+      const result = expect(client.connect(16800)).rejects.toThrow('cancelled')
+      await vi.advanceTimersByTimeAsync(50)
+      client.disconnect()
+      await result
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fakeTransport.connect).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('does not retry a rejected protocol upgrade', async () => {
+      fakeTransport.connect.mockRejectedValue(
+        new Error('Unexpected server response: 403')
+      )
+      await expect(client.connect(16800)).rejects.toThrow('403')
+      expect(fakeTransport.connect).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
   it('invalidates metadata after successful single and batch option edits, and on reconnect', async () => {
     const changed = vi.fn()
     const unsubscribe = client.onTaskMetadataChanged(changed)
@@ -125,6 +181,115 @@ describe('Aria2RpcClient', () => {
       })
     }
   )
+
+  describe('DNS cache after a network change', () => {
+    let network: string
+    beforeEach(async () => {
+      network = 'lan'
+      client = new Aria2RpcClient(
+        fakeTransport as unknown as WebSocketTransport,
+        fakeProtocol as unknown as JsonRpcProtocol,
+        'my-secret',
+        () => network
+      )
+      await client.connect(6800)
+    })
+
+    it.each(['false', 'true'])(
+      'refreshes once before concurrent work with the active resolver %s',
+      async (value) => {
+        await client.addUri(['https://example.test/old'])
+        expect(fakeProtocol.calls.map((c) => c.method)).toEqual([
+          'aria2.addUri',
+        ])
+        fakeProtocol.calls.length = 0
+        fakeProtocol.nextResult = { 'async-dns': value }
+        network = 'tun'
+        await Promise.all([
+          client.addUriWithCookies(['https://example.test/new'], []),
+          client.retryHttpDownloadV1(
+            'gid',
+            'https://example.test/retry',
+            '/out'
+          ),
+        ])
+        expect(fakeProtocol.calls.slice(0, 2)).toEqual([
+          { method: 'aria2.getGlobalOption', params: ['token:my-secret'] },
+          {
+            method: 'aria2.changeGlobalOption',
+            params: ['token:my-secret', { 'async-dns': value }],
+          },
+        ])
+        expect(
+          fakeProtocol.calls
+            .slice(2)
+            .map((c) => c.method)
+            .sort()
+        ).toEqual(['aria2.addUriWithCookies', 'aria2.retryHttpDownloadV1'])
+        network = 'lan'
+        vi.spyOn(fakeProtocol, 'multicallSettled').mockResolvedValueOnce([
+          { status: 'fulfilled', value: 'gid' },
+        ])
+        await client.multicallSettled([
+          { method: 'aria2.unpause', params: ['gid'] },
+        ])
+        expect(
+          fakeProtocol.calls.filter(
+            (c) => c.method === 'aria2.changeGlobalOption'
+          )
+        ).toHaveLength(2)
+      }
+    )
+
+    it('does not overwrite a resolver change while reading the active option', async () => {
+      const read = Promise.withResolvers<Record<string, string>>()
+      vi.spyOn(client, 'getGlobalOption').mockReturnValueOnce(read.promise)
+      network = 'tun'
+      const queued = client.addUri(['https://example.test/'])
+      await vi.waitFor(() =>
+        expect(client.getGlobalOption).toHaveBeenCalledOnce()
+      )
+      await client.changeGlobalOption({ 'async-dns': 'false' })
+      read.resolve({ 'async-dns': 'true' })
+      await queued
+      expect(fakeProtocol.calls.map((c) => c.method)).toEqual([
+        'aria2.changeGlobalOption',
+        'aria2.addUri',
+      ])
+      expect(fakeProtocol.calls[0].params[1]).toEqual({ 'async-dns': 'false' })
+    })
+
+    it('never dispatches an old submission or DNS write after reconnect', async () => {
+      const read = Promise.withResolvers<Record<string, string>>()
+      vi.spyOn(client, 'getGlobalOption').mockReturnValueOnce(read.promise)
+      network = 'tun'
+      const queued = client.addUri(['https://example.test/'])
+      await vi.waitFor(() =>
+        expect(client.getGlobalOption).toHaveBeenCalledOnce()
+      )
+      client.disconnect()
+      await client.connect(6800)
+      read.resolve({ 'async-dns': 'true' })
+      await expect(queued).rejects.toThrow('disconnected')
+      expect(fakeProtocol.calls).toEqual([])
+    })
+
+    it('retries a failed cache refresh at the next submission', async () => {
+      const read = vi
+        .spyOn(client, 'getGlobalOption')
+        .mockRejectedValueOnce(new Error('RPC failure'))
+        .mockResolvedValue({ 'async-dns': 'true' })
+      network = 'tun'
+      await client.addUri(['https://example.test/first'])
+      await client.addUri(['https://example.test/second'])
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(fakeProtocol.calls.map((c) => c.method)).toEqual([
+        'aria2.addUri',
+        'aria2.changeGlobalOption',
+        'aria2.addUri',
+      ])
+    })
+  })
 
   describe('accepted pause reconciliation', () => {
     const active = {
@@ -424,7 +589,8 @@ describe('Aria2RpcClient', () => {
       await client.connect(16800)
 
       expect(fakeTransport.connect).toHaveBeenCalledWith(
-        'ws://127.0.0.1:16800/jsonrpc'
+        'ws://127.0.0.1:16800/jsonrpc',
+        expect.any(AbortSignal)
       )
     })
 

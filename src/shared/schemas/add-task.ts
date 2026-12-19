@@ -37,6 +37,11 @@ const extraHeaderDraftSchema = httpHeaderSchema
 const linksTabSchema = z.object({
   tab: z.literal('links'),
   urls: z.string().min(1, { message: 'task.add.errors.urlsRequired' }),
+  // Bound to the selected page so editing the URL cannot transfer the opt-in.
+  parseAsVideoUrl: z.string().optional(),
+  parseAsVideoUrls: z.array(z.string()).optional(),
+  downloadAllMagnetFiles: z.boolean().optional(),
+  mediaSelectionId: z.uuid().optional(),
   saveDir: z.string().min(1, { message: 'task.add.errors.saveDirRequired' }),
   filename: z.string().optional(),
   extraHeaders: z.array(extraHeaderDraftSchema).optional(),
@@ -91,6 +96,8 @@ const httpTaskRequestSchema = z.object({
   type: z.literal('http'),
   requestId: z.uuid().optional(),
   uris: z.array(z.string()).min(1).max(MAX_MIRROR_URIS),
+  parseAsVideo: z.boolean().optional(),
+  mediaHeight: z.number().int().min(1).max(16384).optional(),
   saveDir: z.string().min(1),
   filename: z.string().optional(),
   connections: z.number().int().min(1).max(128).optional(),
@@ -109,6 +116,7 @@ const btTaskRequestSchema = z
       z.object({
         kind: z.literal('magnet'),
         uri: z.string().startsWith('magnet:?'),
+        skipFileSelection: z.literal(true).optional(),
       }),
     ]),
     selectedFiles: z.array(z.number().int().nonnegative()).default([]),
@@ -235,6 +243,7 @@ export type AddTaskUrlParams = z.infer<typeof addTaskUrlParamsSchema>
 // Submission still goes through addTaskFormSchema and taskCreateRequestSchema.
 export const addTaskPrefillSchema = z.discriminatedUnion('tab', [
   linksTabSchema
+    .omit({ parseAsVideoUrl: true, parseAsVideoUrls: true })
     .partial()
     .extend({ tab: z.literal('links') })
     .strict(),
@@ -334,12 +343,19 @@ export function formValuesToTaskCreateRequests(
   v: AddTaskFormValues
 ): TaskCreateRequest[] {
   if (v.tab !== 'links') return [formValuesToTaskCreateRequest(v)]
-  const lines = analyzeDownloadInput(v.urls)
-    .filter((line) => line.valid)
-    .map((line) => line.url)
+  const analyzed = analyzeDownloadInput(v.urls)
+  const lines = analyzed.filter((line) => line.valid).map((line) => line.url)
   const filename = lines.length === 1 ? v.filename : undefined
+  const parseAsVideoUrl = analyzed.length === 1 ? v.parseAsVideoUrl : undefined
   return lines.map((line) =>
-    formValuesToTaskCreateRequest({ ...v, urls: line, filename })
+    formValuesToTaskCreateRequest({
+      ...v,
+      urls: line,
+      filename,
+      parseAsVideoUrl: v.parseAsVideoUrls?.includes(line)
+        ? line
+        : parseAsVideoUrl,
+    })
   )
 }
 
@@ -351,7 +367,11 @@ export function formValuesToTaskCreateRequest(
     if (uris.length === 1 && uris[0]?.startsWith('magnet:?')) {
       return {
         type: 'bt',
-        payload: { kind: 'magnet', uri: uris[0] },
+        payload: {
+          kind: 'magnet',
+          uri: uris[0],
+          ...(v.downloadAllMagnetFiles && { skipFileSelection: true }),
+        },
         selectedFiles: [],
         saveDir: v.saveDir,
         dlLimit: undefined,
@@ -372,6 +392,11 @@ export function formValuesToTaskCreateRequest(
     return {
       type: 'http',
       uris,
+      ...(uris.length === 1 &&
+      v.parseAsVideoUrl === uris[0] &&
+      /^https?:\/\//i.test(uris[0])
+        ? { parseAsVideo: true }
+        : {}),
       saveDir: v.saveDir,
       filename: trimmed(v.filename),
       ...(v.split === undefined ? {} : { connections: v.split }),

@@ -1,5 +1,6 @@
 import { assertLegacyTaskNotActivated } from '@core/legacy-import/legacy-task-policy'
 import { pauseYtdlpDirect } from '@core/ytdlp/ytdlp-direct-registry'
+import { mediaSelectionPhase } from '@shared/types/media-selection-task'
 import { TaskStatus } from '@shared/types/task'
 import { isYtdlpDirectTask } from '@shared/types/task-actions'
 import type { EngineAdapter } from '../../engine/engine-adapter'
@@ -62,7 +63,7 @@ export async function pauseTask(
   deps: TaskActionDeps
 ): Promise<void> {
   const task = getTaskOrWarn(deps, taskId, 'pauseTask')
-  if (!task) return
+  if (!task || mediaSelectionPhase(task)) return
   assertLegacyTaskNotActivated(task)
   deps.onPauseRequested?.(taskId)
   if (task.status === TaskStatus.Paused) return

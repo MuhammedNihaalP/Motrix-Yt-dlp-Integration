@@ -11,7 +11,7 @@ interface Aria2Rpc {
     options: Record<string, string | string[]>
   ): Promise<string>
   // aria2 returns every numeric field as a string (JSON-RPC convention). We
-  // only need the two byte counts, so pass an explicit key filter to keep the
+  // only need byte counts and transfer rate, so pass an explicit key filter to keep the
   // response small. Typed structurally (not via Aria2RawStatus) so this file
   // stays free of engine/aria2 internal types.
   tellStatus(
@@ -21,6 +21,7 @@ interface Aria2Rpc {
     completedLength?: string
     totalLength?: string
     connections?: string
+    downloadSpeed?: string
   }>
   onDownloadComplete(handler: (event: Aria2Event) => void): void
   onDownloadError(handler: (event: Aria2Event) => void): void
@@ -73,6 +74,7 @@ export class Aria2SegmentClient implements SegmentAria2 {
       dir: string
       out: string
       header?: string[]
+      taskProxy?: string
       'max-tries'?: number
       'retry-wait'?: number
     }
@@ -84,6 +86,21 @@ export class Aria2SegmentClient implements SegmentAria2 {
       continue: 'false',
       dir: opts.dir,
       out: opts.out,
+    }
+    if (opts.taskProxy) {
+      const endpoint = new URL(opts.taskProxy)
+      if (
+        endpoint.protocol !== 'http:' ||
+        endpoint.username ||
+        endpoint.password
+      )
+        throw new Error('Invalid media task proxy')
+      for (const scope of ['all', 'http', 'https']) {
+        options[`${scope}-proxy`] = endpoint.href
+        options[`${scope}-proxy-user`] = ''
+        options[`${scope}-proxy-passwd`] = ''
+      }
+      options['no-proxy'] = ''
     }
     if (opts.header !== undefined) {
       options.header = opts.header
@@ -103,7 +120,7 @@ export class Aria2SegmentClient implements SegmentAria2 {
 
   /**
    * In-progress byte counts for a single segment gid. Delegates to
-   * aria2.tellStatus, requesting only the two length fields, and parses the
+   * aria2.tellStatus, requesting the length and speed fields, and parses the
    * string values to numbers. Returns null on any RPC error, on an unknown
    * gid, or when a field is absent / non-numeric — callers treat null as "no
    * byte info for this gid this tick" and simply skip it.
@@ -112,12 +129,14 @@ export class Aria2SegmentClient implements SegmentAria2 {
     completedLength: number
     totalLength: number
     connections?: number
+    downloadSpeed?: number
   } | null> {
     try {
       const raw = await this.rpc.tellStatus(gid, [
         'completedLength',
         'totalLength',
         'connections',
+        'downloadSpeed',
       ])
       const completedLength = Number(raw.completedLength)
       const totalLength = Number(raw.totalLength)
@@ -125,10 +144,14 @@ export class Aria2SegmentClient implements SegmentAria2 {
         return null
       }
       const connections = Number(raw.connections)
+      const speed = Number(raw.downloadSpeed)
       return {
         completedLength,
         totalLength,
         ...(Number.isFinite(connections) ? { connections } : {}),
+        ...(Number.isFinite(speed) && speed >= 0
+          ? { downloadSpeed: speed }
+          : {}),
       }
     } catch {
       return null

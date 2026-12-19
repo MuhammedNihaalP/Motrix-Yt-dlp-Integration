@@ -30,6 +30,13 @@ const STDERR_TAIL_LIMIT = 32 * 1024
 // Windows 上杀软实时扫描或更新覆盖可能短暂锁住 aria2c.exe，设置单次探针超时与短退避重试
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000
 const DEFAULT_PROBE_RETRY_DELAYS_MS = [200, 500, 1000] as const
+const WINDOWS_PROBE_RETRY_DELAYS_MS = [200, 1500, 5000] as const
+const TRANSIENT_WINDOWS_PROBE_CODES = new Set([
+  'UNKNOWN', // Unmapped spawn error from libuv
+  '0xC0000022', // STATUS_ACCESS_DENIED
+  '0xC0000043', // STATUS_SHARING_VIOLATION
+  '0xC0000142', // STATUS_DLL_INIT_FAILED
+])
 const TRANSIENT_PROBE_ERROR_CODES = new Set([
   'EBUSY',
   'EACCES',
@@ -76,25 +83,28 @@ export interface Aria2ProcessManagerOptions {
   probeRetryDelaysMs?: readonly number[]
 }
 
-function getProbeErrorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined
-  const details = error as ExecFileException & { code?: string | number }
-  if (typeof details.code === 'string' && details.code.length > 0) {
-    return details.code
+export class Aria2ProbeError extends AppError {
+  constructor(
+    readonly probeCode: string,
+    message: string,
+    cause?: unknown
+  ) {
+    super(ErrorCode.EngineStartFailed, message, cause)
   }
-  if (details.killed) return 'ETIMEDOUT'
-  return undefined
 }
 
-// 区分瞬态锁文件/权限抖动/超时与明确缺失（如 ENOENT），避免杀软短暂扫描误报二进制丢失
-function isTransientProbeError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const details = error as ExecFileException & { code?: string | number }
-  if (details.killed) return true
-  if (typeof details.code === 'string') {
-    return TRANSIENT_PROBE_ERROR_CODES.has(details.code)
+function probeErrorCode(error: unknown): string {
+  const details = error as ExecFileException | null
+  if (typeof details?.code === 'string' && details.code) return details.code
+  if (details?.killed) return 'ETIMEDOUT'
+  if (typeof details?.code === 'number') {
+    const status = details.code >>> 0
+    if (process.platform === 'win32' && status >= 0x80000000) {
+      return `0x${status.toString(16).toUpperCase()}`
+    }
+    return `EXIT_${details.code}`
   }
-  return false
+  return details?.signal || 'NO_EXIT_STATUS'
 }
 
 function delay(ms: number): Promise<void> {
@@ -172,6 +182,24 @@ export class Aria2ProcessManager {
   private readonly probeRetryDelaysMs: readonly number[]
   private recentStderr = ''
   private outputGeneration = 0
+  private outputClosed = Promise.resolve()
+  private exited = Promise.resolve()
+
+  // Exit may precede the final stderr chunk. A descendant holding a pipe
+  // open must not stall failure reporting indefinitely.
+  async drainStartupOutput(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        this.outputClosed,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 250)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 
   onExit: ((code: number | null, signal: string | null) => void) | null = null
   onError: ((err: Error) => void) | null = null
@@ -181,7 +209,10 @@ export class Aria2ProcessManager {
     this.inspector = options.inspector ?? new Aria2ProcessInspector()
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
     this.probeRetryDelaysMs =
-      options.probeRetryDelaysMs ?? DEFAULT_PROBE_RETRY_DELAYS_MS
+      options.probeRetryDelaysMs ??
+      (process.platform === 'win32'
+        ? WINDOWS_PROBE_RETRY_DELAYS_MS
+        : DEFAULT_PROBE_RETRY_DELAYS_MS)
   }
 
   async probe(binaryPath: string): Promise<EngineFeatureReport> {
@@ -194,13 +225,18 @@ export class Aria2ProcessManager {
         break
       } catch (err) {
         const retryDelayMs = this.probeRetryDelaysMs[attempt - 1]
-        if (retryDelayMs !== undefined && isTransientProbeError(err)) {
+        const code = probeErrorCode(err)
+        const retryable =
+          TRANSIENT_PROBE_ERROR_CODES.has(code) ||
+          (process.platform === 'win32' &&
+            TRANSIENT_WINDOWS_PROBE_CODES.has(code))
+        if (retryDelayMs !== undefined && retryable) {
           log.warn(
             {
               binaryPath,
               attempt,
               maxAttempts,
-              code: getProbeErrorCode(err),
+              code,
               retryDelayMs,
             },
             'aria2 binary probe failed transiently; retrying'
@@ -209,12 +245,10 @@ export class Aria2ProcessManager {
           continue
         }
 
-        const code = getProbeErrorCode(err)
-        const codeSuffix = code ? ` (${code})` : ''
         const message = err instanceof Error ? err.message : String(err)
-        throw new AppError(
-          ErrorCode.EngineStartFailed,
-          `Failed to probe aria2 binary at ${binaryPath}${codeSuffix}: ${message}`,
+        throw new Aria2ProbeError(
+          code,
+          `Failed to probe aria2 binary at ${binaryPath} (${code}): ${message}`,
           err
         )
       }
@@ -222,8 +256,8 @@ export class Aria2ProcessManager {
 
     const report = this.parseVersionOutput(versionOutput ?? '')
     if (!report) {
-      throw new AppError(
-        ErrorCode.EngineStartFailed,
+      throw new Aria2ProbeError(
+        'INVALID_VERSION_OUTPUT',
         `Unrecognized aria2 version output from ${binaryPath}`
       )
     }
@@ -234,6 +268,9 @@ export class Aria2ProcessManager {
     const options: ExecFileOptions = {
       timeout: this.probeTimeoutMs,
       windowsHide: true,
+      // Version and feature labels are machine-parsed. Localize only the
+      // interactive engine process, never this short-lived probe.
+      env: { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' },
     }
     return new Promise((resolve, reject) => {
       execFile(binaryPath, args, options, (err, stdout) => {
@@ -268,14 +305,6 @@ export class Aria2ProcessManager {
       'aria2 process spawned'
     )
 
-    if (child.pid) {
-      await this.writeOwnershipRecord(child.pid, binaryPath, args).catch(
-        (err) => {
-          log.warn({ err }, 'failed to persist aria2 ownership record')
-        }
-      )
-    }
-
     for (const stream of ['stdout', 'stderr'] as const) {
       const output = new Aria2ProcessOutput(
         stream,
@@ -299,21 +328,45 @@ export class Aria2ProcessManager {
       child.on('close', () => output.end())
     }
 
-    child.on('exit', (code, signal) => {
+    this.outputClosed = new Promise((resolve) => {
+      child.on('close', () => resolve())
+    })
+    const exited = Promise.withResolvers<void>()
+    this.exited = exited.promise
+    const onExit = (code: number | null, signal: string | null) => {
+      exited.resolve()
+      if (this.process !== child) return
       log.info({ code, signal }, 'aria2 process exited')
       this.running = false
       this.process = null
       if (child.pid) void this.clearOwnershipRecord(child.pid)
       this.onExit?.(code, signal)
-    })
+    }
+    child.on('exit', onExit)
+    child.on('close', onExit)
 
     child.on('error', (err) => {
+      if (this.process !== child) return
       log.error({ err: redactSpawnError(err, args) }, 'aria2 process error')
-      this.running = false
-      this.process = null
-      if (child.pid) void this.clearOwnershipRecord(child.pid)
+      // An unsuccessful signal can emit error while the child is alive.
+      // Only failed spawns lack a PID and are not guaranteed an exit event.
+      if (!child.pid) {
+        this.running = false
+        this.process = null
+        exited.resolve()
+      }
       this.onError?.(err)
     })
+
+    // Install all lifecycle and pipe listeners before the first await.
+    if (child.pid) {
+      await this.writeOwnershipRecord(child.pid, binaryPath, args).catch(
+        (err) => {
+          log.warn({ err }, 'failed to persist aria2 ownership record')
+        }
+      )
+      if (this.process !== child) await this.clearOwnershipRecord(child.pid)
+    }
   }
 
   /**
@@ -345,19 +398,34 @@ export class Aria2ProcessManager {
       return Promise.resolve()
     }
 
-    return new Promise<void>((resolve) => {
+    const exited = this.exited
+    return new Promise<void>((resolve, reject) => {
+      let forceTimer: ReturnType<typeof setTimeout> | undefined
+      const failed = () =>
+        reject(
+          new AppError(
+            ErrorCode.EngineProcessTerminationFailed,
+            'Download engine did not exit after force termination'
+          )
+        )
       const timeout = setTimeout(() => {
-        // Timeout reached — force kill
-        child.kill('SIGKILL')
+        try {
+          if (!child.kill('SIGKILL')) {
+            failed()
+            return
+          }
+          forceTimer = setTimeout(failed, 5_000)
+        } catch {
+          failed()
+        }
       }, timeoutMs)
 
-      const originalOnExit = this.onExit
-      this.onExit = (code, signal) => {
+      // Follow this specific child even if a subsequent spawn replaces it.
+      void exited.then(() => {
         clearTimeout(timeout)
-        this.onExit = originalOnExit
-        originalOnExit?.(code, signal)
+        clearTimeout(forceTimer)
         resolve()
-      }
+      })
 
       child.kill('SIGTERM')
     })
