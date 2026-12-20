@@ -30,6 +30,12 @@ export type YtdlpSearchResult =
       searchId: string
       title: string
       details?: string
+      /** Small picture as a data: link. Only for sites with wide thumbnails. */
+      thumbnail?: string
+      /** Duration text such as "33:33", drawn on the picture. */
+      duration?: string
+      /** Same as details, without the duration. Used beside the picture. */
+      shortDetails?: string
       youtube: boolean
       mp4: YtdlpRow[]
       webm: YtdlpRow[]

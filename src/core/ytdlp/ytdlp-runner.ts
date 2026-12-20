@@ -8,7 +8,8 @@ import {
   type Choice,
   type YtdlpInfo,
 } from './ytdlp-choices'
-import { buildDetails } from './ytdlp-details'
+import { pickCover } from './ytdlp-cover'
+import { buildDetails, formatDuration } from './ytdlp-details'
 import { saveYtdlpSearch } from './ytdlp-session-store'
 import { refineSizes } from './ytdlp-sizes'
 
@@ -120,7 +121,7 @@ const isDownloadableAudio = (c: Choice): boolean =>
 async function buildResult(
   stdout: string,
   url: string,
-  proxied = false
+  proxy = ''
 ): Promise<YtdlpSearchResult> {
   let info: YtdlpInfo
   try {
@@ -144,7 +145,11 @@ async function buildResult(
     isDownloadableAudio
   )
   const all: Choice[] = [...mp4, ...webm, ...audio]
-  const refined = youtube && !proxied ? await refineSizes(all) : all
+  // The size check and the picture run at the same time.
+  const [refined, thumbnail] = await Promise.all([
+    youtube && !proxy ? refineSizes(all) : Promise.resolve(all),
+    pickCover(info, url, proxy),
+  ])
   // Keep our own stream list and direct plan. Only the size comes from the size check.
   const merged: Choice[] = all.map((c, i) => ({
     ...c,
@@ -173,6 +178,13 @@ async function buildResult(
     searchId,
     title,
     details: buildDetails({ url, durationSec, uploader }),
+    ...(thumbnail
+      ? {
+          thumbnail,
+          duration: formatDuration(durationSec),
+          shortDetails: buildDetails({ url, uploader }),
+        }
+      : {}),
     youtube,
     mp4: mp4Rows.map((c) => c.row),
     webm: webmRows.map((c) => c.row),
@@ -269,9 +281,7 @@ export function searchYtdlp(
         })
         return
       }
-      void buildResult(out, url, proxy !== '').then(finish, () =>
-        finish(READ_FAILED)
-      )
+      void buildResult(out, url, proxy).then(finish, () => finish(READ_FAILED))
     })
   })
 }

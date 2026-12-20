@@ -20,6 +20,8 @@ export interface YtdlpInfo {
   duration?: number | null
   extractor_key?: unknown
   formats?: unknown
+  thumbnail?: unknown
+  thumbnails?: unknown
 }
 
 /** How yt-dlp.exe downloads a row by itself (other sites, mp3). */

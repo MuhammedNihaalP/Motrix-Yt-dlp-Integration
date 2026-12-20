@@ -12,6 +12,7 @@ import { isYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { YtdlpSummary } from './ytdlp-summary'
 
 // Temporary until the form schema gets a real 'ytdlp' tab value.
 export const isYtdlpTab = (tab: unknown): boolean => tab === 'ytdlp'
@@ -397,24 +398,7 @@ export function YtdlpTabPanel({
             : t('task.add.ytdlp.search')}
         </Button>
       </div>
-      {done && (
-        <div className="flex flex-col gap-0.5">
-          <p
-            className="break-words text-sm font-semibold text-foreground"
-            data-testid="ytdlp-title"
-          >
-            {done.title}
-          </p>
-          {done.details && (
-            <p
-              className="break-words text-xs text-muted-foreground"
-              data-testid="ytdlp-details"
-            >
-              {done.details}
-            </p>
-          )}
-        </div>
-      )}
+      {done && <YtdlpSummary key={done.searchId} data={done} />}
       {done && navRows.length > 0 && (
         <div
           ref={tableRef}
