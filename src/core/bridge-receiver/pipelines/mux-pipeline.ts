@@ -4,8 +4,8 @@ import type {
   MediaJob,
   MediaTaskCoordinator,
 } from '@core/task/media-task-coordinator'
-import type { YtdlpRestartInfo } from '@shared/types/ytdlp-restart'
 import type { SourceMeta } from '@shared/types/task'
+import type { YtdlpRestartInfo } from '@shared/types/ytdlp-restart'
 import type { AdaptedMux } from '../submit-download-adapter'
 import { ensureMediaExtension } from './media-final-name'
 

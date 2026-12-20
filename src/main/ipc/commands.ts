@@ -13,8 +13,8 @@ import { buildCoreCommandHandlers } from '@core/host/commands'
 import { getLogger } from '@core/logger'
 import { withMediaToolFetch } from '@core/media/media-tool-fetch'
 import type { ManagedYtdlp } from '@core/media/ytdlp/managed-ytdlp'
-import { locateYtdlp, probeYtdlp } from '@core/media/ytdlp/ytdlp-locator'
 import type { MediaResolver } from '@core/media/ytdlp/media-resolver'
+import { locateYtdlp, probeYtdlp } from '@core/media/ytdlp/ytdlp-locator'
 import type { NotificationCenter } from '@core/notifications/notification-center'
 import type { CapabilityHost } from '@core/plugin/capabilities/interface'
 import type { GrantsManager } from '@core/plugin/grants/grants-manager'
@@ -119,11 +119,11 @@ import { z } from 'zod'
 import { getAppImageNativeHost } from '../bridge/appimage-native-host-electron'
 import type { BridgeManager } from '../bridge/bridge-manager'
 import type { CliToolService } from '../cli/cli-tool-service'
-import { createYtdlpInstallation } from '../media/ytdlp-installation'
 import { MenuContextPatchSchema } from '../commands/context-schema'
 import type { ContextStore } from '../commands/context-store'
 import type { AppUpdateService } from '../core/app-update-service'
 import { i18n } from '../lib/i18n'
+import { createYtdlpInstallation } from '../media/ytdlp-installation'
 import { mediaExtractionFailure } from '../media/ytdlp-media-resolver'
 import {
   enableAppImageIntegrationFromSettings,
@@ -737,7 +737,7 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
     const info = task ? readYtdlpRestart(task) : null
     if (!task || !info) return false
     const mediaSettings = settingsManager.getMedia()
-      const found = await searchYtdlp(
+    const found = await searchYtdlp(
       await resolveYtdlpExe(),
       info.pageUrl,
       mediaSettings.ytdlpCookies,

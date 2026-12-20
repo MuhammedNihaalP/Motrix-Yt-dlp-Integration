@@ -29,7 +29,8 @@ export function YtdlpToolsSection({
   hideVideoOptions = false,
 }: {
   hideVideoOptions?: boolean
-}) {  const { t } = useTranslation()
+}) {
+  const { t } = useTranslation()
   const form = useFormContext<IntegrationFormValues>()
   const platform = useOptionalPlatformServices()
   const [detection, setDetection] = useState<
@@ -75,7 +76,7 @@ export function YtdlpToolsSection({
 
   return (
     <YtdlpSettingsCard
-    hideVideoOptions={hideVideoOptions}
+      hideVideoOptions={hideVideoOptions}
       header={(enableSwitch) => (
         <YtdlpToolHeader
           version={location?.available ? location.version : null}
@@ -155,7 +156,7 @@ export function YtdlpToolsSection({
           </SettingsFormRow>
         )}
       />
-    <YtdlpCookiesField />      
+      <YtdlpCookiesField />
     </YtdlpSettingsCard>
   )
 }

@@ -284,7 +284,7 @@ export function IntegrationDialog({
                       {t('settings.integration.media.title')}
                     </h3>
                     {__MOTRIX_TARGET__ === 'electron' && !isWeb ? (
-                    <YtdlpToolsSection hideVideoOptions />
+                      <YtdlpToolsSection hideVideoOptions />
                     ) : (
                       <YtdlpSettingsCard />
                     )}

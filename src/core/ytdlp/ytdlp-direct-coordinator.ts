@@ -37,8 +37,8 @@ import {
   cleanText,
   cleanYtDlpError,
   cookieArgs,
-  proxyArgs,
   killTree,
+  proxyArgs,
 } from './ytdlp-runner'
 
 const log = getLogger('ytdlp-direct')

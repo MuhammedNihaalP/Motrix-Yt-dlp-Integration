@@ -53,9 +53,9 @@ import {
   type TorrentBatchCreateResult,
   type TorrentQueueAdvanceResult,
 } from '@shared/schemas/add-task'
+import type { MediaSubmissionOption } from '@shared/schemas/media-selection'
 import type { YtdlpDownloadResult } from '@shared/schemas/ytdlp'
 import { hasYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
-import type { MediaSubmissionOption } from '@shared/schemas/media-selection'
 import {
   type ReactNode,
   useCallback,
@@ -1238,7 +1238,7 @@ function TabsSection({
   return (
     <Tabs
       value={pending ? 'links' : (tab ?? 'links')}
-        onValueChange={(v) => {
+      onValueChange={(v) => {
         if (busy) return
         if (pending) onLeavePending()
         if ((v === 'links' || v === 'torrent' || v === 'ytdlp') && tab !== v)
