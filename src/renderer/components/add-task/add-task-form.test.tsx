@@ -18,6 +18,8 @@ const { recordRecentMock, invokeMock } = vi.hoisted(() => ({
   recordRecentMock: vi.fn().mockResolvedValue(undefined),
   invokeMock: vi.fn().mockResolvedValue({ gid: 'test-gid' }),
 }))
+// The Links tab video flow is off in the app. These tests check upstream's code.
+vi.mock('./video-flow', () => ({ linksTabVideoFlow: true }))
 vi.mock('@renderer/hooks/use-task-list', () => ({
   invalidateTaskList: vi.fn(),
 }))

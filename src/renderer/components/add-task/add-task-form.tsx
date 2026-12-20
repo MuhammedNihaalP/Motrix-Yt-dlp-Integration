@@ -98,6 +98,7 @@ import {
   type TorrentQueueUpdate,
   useExternalHydration,
 } from './use-external-hydration'
+import { linksTabVideoFlow } from './video-flow'
 import {
   isYtdlpTab,
   type YtdlpSelection,
@@ -272,10 +273,11 @@ export function AddTaskForm({
           })
         }
         setAskMagnetFiles(settings?.app?.magnetFileSelection === true)
-        // Video links are handled by the Yt-dlp tab. Upstream's Links-tab video
-        // preview (and its "Web video downloads are turned off" notice) stays
-        // off, whatever the "Web video downloads" setting says.
-        setMediaExtractionEnabled(false)
+        // Video links are handled by the Yt-dlp tab, so upstream's Links-tab
+        // video preview stays off (see video-flow.ts).
+        setMediaExtractionEnabled(
+          linksTabVideoFlow && settings?.media?.ytdlpEnabled === true
+        )
         setAskMedia(settings?.media?.selectBeforeDownload === true)
       }
     },
@@ -288,10 +290,10 @@ export function AddTaskForm({
     purpose === 'create' && active && tab === 'links' && !showPending
   const rows = useMemo(
     () =>
-      mediaExtractionEnabled
+      linksTabVideoFlow
         ? videoDraftRows(text ?? '', explicit, taskProxy?.trim() ?? '')
         : [],
-    [mediaExtractionEnabled, text, explicit, taskProxy]
+    [text, explicit, taskProxy]
   )
   const tool = useVideoToolStatus(previewActive && rows.length > 0)
   // Keep completed choices across a tool recheck. Only a ready tool starts previews.
@@ -1007,7 +1009,7 @@ export function AddTaskForm({
         if (
           values.tab === 'links' &&
           (!parseUrlLines(values.urls).some((line) => line.valid) ||
-            hasYtdlpSourceLink(values.urls ?? ''))
+            (!linksTabVideoFlow && hasYtdlpSourceLink(values.urls ?? '')))
         )
           return
         void form.handleSubmit((v) => onSubmit(v))()
@@ -1334,7 +1336,9 @@ function FooterActionsBridge({
   let tabReady: boolean
   if (isYtdlpTab(tab)) tabReady = ytdlpReady
   else if (tab === 'links')
-    tabReady = validLinks > 0 && !hasYtdlpSourceLink(urls ?? '')
+      tabReady =
+      validLinks > 0 &&
+      (linksTabVideoFlow || !hasYtdlpSourceLink(urls ?? ''))
   else tabReady = Boolean(torrentMeta) && (selectedFiles ?? []).length > 0
   const canSubmit = hasSaveDir && tabReady
 
