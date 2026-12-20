@@ -39,7 +39,7 @@ export type YtdlpSearchResult =
       /** Same as details, without the duration. Used beside the picture. */
       shortDetails?: string
       /** Subtitle tracks the video has. Missing when there are none. */
-      subtitles?: MediaCatalog['subtitles']      
+      subtitles?: MediaCatalog['subtitles']
       youtube: boolean
       mp4: YtdlpRow[]
       webm: YtdlpRow[]

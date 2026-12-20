@@ -9,7 +9,7 @@ export interface StoredSearch {
   mp4: Choice[]
   webm: Choice[]
   audio?: Choice[]
-  subtitles?: MediaCatalog['subtitles']  
+  subtitles?: MediaCatalog['subtitles']
 }
 
 const MAX_SEARCHES = 5

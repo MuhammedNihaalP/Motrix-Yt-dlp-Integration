@@ -25,7 +25,7 @@ export interface YtdlpInfo {
   thumbnail?: unknown
   thumbnails?: unknown
   subtitles?: unknown
-  automatic_captions?: unknown  
+  automatic_captions?: unknown
 }
 
 /** How yt-dlp.exe downloads a row by itself (other sites, mp3). */
