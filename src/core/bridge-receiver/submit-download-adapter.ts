@@ -16,7 +16,7 @@ import {
 import { type Browser, makeSessionKey } from '@shared/protocol/bridge'
 import type { BridgeSourceMeta, SourceMeta } from '@shared/types/task'
 import type { YtdlpRestartInfo } from '@shared/types/ytdlp-restart'
-import { stripHopByHopHeaders } from './header-replay'
+import { hasUnsafeReplayHeaders, stripHopByHopHeaders } from './header-replay'
 import { ensureMediaExtension } from './pipelines/media-final-name'
 
 export interface AdapterDeps {
@@ -168,6 +168,9 @@ export class SubmitDownloadAdapter {
           selection.container
         )
       )
+      if (hasUnsafeReplayHeaders(selection.primary.headers)) {
+        throw makeMdxpError(ErrorCodes.InvalidParams, 'Invalid HTTP header')
+      }
       const sanitizedHeaders = stripHopByHopHeaders(selection.primary.headers)
       const base = {
         taskId,
@@ -202,6 +205,12 @@ export class SubmitDownloadAdapter {
           selection.container
         )
       )
+      if (
+        hasUnsafeReplayHeaders(selection.video.headers) ||
+        hasUnsafeReplayHeaders(selection.audio.headers)
+      ) {
+        throw makeMdxpError(ErrorCodes.InvalidParams, 'Invalid HTTP header')
+      }
       return {
         kind: 'mux',
         taskId,
