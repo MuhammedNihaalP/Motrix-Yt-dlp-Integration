@@ -12,6 +12,7 @@ import { isYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { MediaSubtitleSelect } from './media-subtitle-select'
 import { YtdlpSummary } from './ytdlp-summary'
 
 // Temporary until the form schema gets a real 'ytdlp' tab value.
@@ -22,6 +23,8 @@ export interface YtdlpSelection {
   searchId: string
   mode: 'mp4' | 'webm'
   rowIds: string[]
+  /** Keys of the chosen subtitle tracks (at most 2). */
+  subtitles?: string[]  
 }
 
 const ERROR_KEYS = {
@@ -116,6 +119,7 @@ export function YtdlpTabPanel({
   const [mode, setMode] = useState<'mp4' | 'webm'>('mp4')
   const [ticked, setTicked] = useState<Set<string>>(() => new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [subKeys, setSubKeys] = useState<string[]>([])
   const requestRef = useRef(0)
   const autoLinkRef = useRef('')
   const tableRef = useRef<HTMLDivElement>(null)
@@ -137,6 +141,7 @@ export function YtdlpTabPanel({
             result.mp4.length === 0 && result.webm.length > 0 ? 'webm' : 'mp4'
           )
           setTicked(new Set())
+          setSubKeys([])
           setActiveId(result.mp4[0]?.id ?? result.audio[0]?.id ?? null)
           setPhase({ name: 'done', data: result })
           if (pre) {
@@ -222,9 +227,11 @@ export function YtdlpTabPanel({
     }
     const rowIds = navRows.filter((r) => ticked.has(r.id)).map((r) => r.id)
     onSelectionChange?.(
-      rowIds.length > 0 ? { searchId: done.searchId, mode, rowIds } : null
+      rowIds.length > 0
+        ? { searchId: done.searchId, mode, rowIds, subtitles: subKeys }
+        : null
     )
-  }, [done, navRows, ticked, mode, onSelectionChange])
+  }, [done, navRows, ticked, mode, subKeys, onSelectionChange])
 
   // Put the keyboard on the table when a search ends or the tab opens.
   // preventScroll: while the window is still growing, a normal focus would
@@ -261,6 +268,17 @@ export function YtdlpTabPanel({
   const startSearch = () => {
     const value = draft.trim()
     if (value && !searching) void runSearch(value)
+  }
+
+  // At most 2 subtitle tracks. A third pick drops the oldest one.
+  const pickSubtitles = (keys: string[]) => {
+    if (keys.length <= 2) {
+      setSubKeys(keys)
+      return
+    }
+    const kept = keys.filter((k) => subKeys.includes(k))
+    const added = keys.filter((k) => !subKeys.includes(k))
+    setSubKeys([...kept, ...added].slice(-2))
   }
 
   const toggle = (id: string) =>
@@ -399,6 +417,15 @@ export function YtdlpTabPanel({
         </Button>
       </div>
       {done && <YtdlpSummary key={done.searchId} data={done} />}
+      {done?.subtitles && done.subtitles.length > 0 && (
+        <div className="flex ps-[9px]" data-testid="ytdlp-subtitles">
+          <MediaSubtitleSelect
+            tracks={done.subtitles}
+            value={subKeys}
+            onChange={pickSubtitles}
+          />
+        </div>
+      )}      
       {done && navRows.length > 0 && (
         <div
           ref={tableRef}

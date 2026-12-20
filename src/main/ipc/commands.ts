@@ -71,6 +71,7 @@ import {
 import { ytdlpProxyFor, ytdlpProxySet } from '@core/ytdlp/ytdlp-proxy'
 import { searchYtdlp } from '@core/ytdlp/ytdlp-runner'
 import { getYtdlpSearch } from '@core/ytdlp/ytdlp-session-store'
+import { downloadSubtitles, withSubtitles } from '@core/ytdlp/ytdlp-subtitles'
 import type { NatManager } from '@motrix/nat'
 import nativeMessagingExtensions from '@shared/config/native-messaging-extensions.json'
 import { AppError, ErrorCode } from '@shared/errors'
@@ -870,11 +871,28 @@ export function buildCommandHandlers(ctx: CommandContext): CommandHandlerMap {
       const saveDir = await canonicalizeSaveDir(
         req.saveDir || settingsManager.getApp().defaultSaveDir
       )
+      let deps = buildYtdlpDownloadDeps(saveDir)
+      // Only tracks from this search count. Unknown keys are dropped.
+      const wanted = new Set(req.subtitles ?? [])
+      const tracks = (search.subtitles ?? []).filter((t) => wanted.has(t.key))
+      if (tracks.length > 0 && search.url) {
+        const subtitleJob = {
+          exe: await resolveYtdlpExe(),
+          pageUrl: search.url,
+          saveDir,
+          tracks,
+          cookies: settingsManager.getMedia().ytdlpCookies,
+          proxy: ytdlpProxyFor(settingsManager.getProxy(), search.url),
+        }
+        deps = withSubtitles(deps, (finalName) => {
+          void downloadSubtitles({ ...subtitleJob, finalName })
+        })
+      }
       const result = await startYtdlpDownloads(
         search,
         req.mode,
         req.rowIds,
-        buildYtdlpDownloadDeps(saveDir)
+        deps
       )
       // Nothing started: show the real reason (for example "ffmpeg required").
       if (result.started === 0 && result.firstError) throw result.firstError

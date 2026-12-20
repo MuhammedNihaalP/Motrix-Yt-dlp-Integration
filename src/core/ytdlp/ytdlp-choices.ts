@@ -13,6 +13,8 @@ export interface YtdlpFormat {
   protocol?: string
   url?: string
   http_headers?: Record<string, string>
+  language?: string | null
+  language_preference?: number | null
 }
 
 export interface YtdlpInfo {
@@ -22,6 +24,8 @@ export interface YtdlpInfo {
   formats?: unknown
   thumbnail?: unknown
   thumbnails?: unknown
+  subtitles?: unknown
+  automatic_captions?: unknown  
 }
 
 /** How yt-dlp.exe downloads a row by itself (other sites, mp3). */
@@ -99,7 +103,9 @@ function makeBytesOf(info: YtdlpInfo) {
   }
 }
 
+// Original language first (YouTube dubbed tracks rank lower), then bitrate.
 const byAbr = (a: YtdlpFormat, b: YtdlpFormat) =>
+  (b.language_preference ?? 0) - (a.language_preference ?? 0) ||
   (b.abr ?? b.tbr ?? 0) - (a.abr ?? a.tbr ?? 0)
 
 function audioOnlyOf(formats: YtdlpFormat[]): YtdlpFormat[] {
