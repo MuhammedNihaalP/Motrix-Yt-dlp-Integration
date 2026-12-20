@@ -24,7 +24,7 @@ export interface YtdlpSelection {
   mode: 'mp4' | 'webm'
   rowIds: string[]
   /** Keys of the chosen subtitle tracks (at most 2). */
-  subtitles?: string[]  
+  subtitles?: string[]
 }
 
 const ERROR_KEYS = {
@@ -416,16 +416,21 @@ export function YtdlpTabPanel({
             : t('task.add.ytdlp.search')}
         </Button>
       </div>
-      {done && <YtdlpSummary key={done.searchId} data={done} />}
-      {done?.subtitles && done.subtitles.length > 0 && (
-        <div className="flex ps-[9px]" data-testid="ytdlp-subtitles">
-          <MediaSubtitleSelect
-            tracks={done.subtitles}
-            value={subKeys}
-            onChange={pickSubtitles}
-          />
-        </div>
-      )}      
+      {done && (
+        <YtdlpSummary
+          key={done.searchId}
+          data={done}
+          subtitles={
+            done.subtitles && done.subtitles.length > 0 ? (
+              <MediaSubtitleSelect
+                tracks={done.subtitles}
+                value={subKeys}
+                onChange={pickSubtitles}
+              />
+            ) : undefined
+          }
+        />
+      )}
       {done && navRows.length > 0 && (
         <div
           ref={tableRef}
