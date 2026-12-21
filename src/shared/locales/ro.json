@@ -2560,9 +2560,6 @@
         "viewLinuxInstructions": "Vezi pașii de configurare"
       },
       "ytdlp": {
-        "pathLabel": "yt-dlp path",
-        "pathPlaceholder": "C:\\tools\\yt-dlp.exe",
-        "pathHint": "Full path to your yt-dlp.exe. Used by the yt-dlp tab in New Task.",
         "cookiesLabel": "yt-dlp cookies",
         "cookiesPlaceholder": "firefox   or   C:\\tools\\cookies.txt",
         "cookiesHint": "Optional. A browser name (firefox, chrome, edge...) or the full path to a cookies.txt file. Leave empty to turn off. Used for every site, YouTube included."

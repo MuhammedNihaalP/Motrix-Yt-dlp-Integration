@@ -23,7 +23,8 @@ import { TaskStatus, TaskType } from '@shared/types/task'
 import { canOfferRetry } from '@shared/types/task-actions'
 import {
   getDownloadProgress,
-  getTotalSize,
+  getOutputSize,
+  getTransferMetrics,
   isMediaTask,
   mediaProgressPercent,
 } from '@shared/utils/media-progress'
@@ -166,7 +167,8 @@ export function OverviewTab({
   const { t, i18n } = useTranslation()
   const media = isMediaTask(task)
   const progress = getDownloadProgress(task)
-  const totalSize = getTotalSize(task)
+  const outputSize = getOutputSize(task)
+  const transfer = getTransferMetrics(task)
   const eta = getTaskEta(task)
   const muxProgress = task.mediaProgress?.muxProgress ?? null
   const downSpeed = getTaskSpeed(task, 'downloadSpeed')
@@ -232,11 +234,23 @@ export function OverviewTab({
                     : '—'
                 }
               />
+              <Row
+                label={t('panel.downloads.media.downloadSize')}
+                value={
+                  transfer.bytesTotal === null
+                    ? '—'
+                    : formatBytes(transfer.bytesTotal)
+                }
+              />
             </>
           )}
           <Row
-            label={t('panel.downloads.inspector.overview.totalSize')}
-            value={totalSize === null ? '—' : formatBytes(totalSize)}
+            label={t(
+              media
+                ? 'panel.downloads.media.outputSize'
+                : 'panel.downloads.inspector.overview.totalSize'
+            )}
+            value={outputSize === null ? '—' : formatBytes(outputSize)}
           />
           <Row
             label={t(
