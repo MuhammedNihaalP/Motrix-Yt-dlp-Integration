@@ -3,9 +3,8 @@ import { RetryIcon } from '@renderer/components/icons'
 import { Alert, AlertDescription } from '@renderer/components/ui/alert'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
-import { transport } from '@renderer/lib/transport'
 import { cn } from '@renderer/lib/utils'
-import { Commands } from '@shared/protocol/commands'
+import { searchYtdlp } from '@renderer/lib/ytdlp-search'
 import type { AddTaskFormValues } from '@shared/schemas/add-task'
 import type { YtdlpRow, YtdlpSearchResult } from '@shared/schemas/ytdlp'
 import { isYtdlpSourceLink } from '@shared/utils/ytdlp-sources'
@@ -132,9 +131,7 @@ export function YtdlpTabPanel({
       preselectRef.current = null
       setPhase({ name: 'searching' })
       try {
-        const result = (await transport.invoke(Commands.YtdlpSearch, {
-          url,
-        })) as YtdlpSearchResult
+        const result = await searchYtdlp(url)
         if (id !== requestRef.current) return
         if (result.ok) {
           setMode(
