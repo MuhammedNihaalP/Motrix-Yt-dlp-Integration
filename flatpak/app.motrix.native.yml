@@ -264,6 +264,9 @@ modules:
       - install -Dm755
         /run/build/motrix/finalize-target/$MOTRIX_RUST_TARGET/release/motrix-finalize-fs
         packages/finalize-fs/dist/linux-$npm_config_target_arch/motrix-finalize-fs
+      - install -Dm755
+        /run/build/motrix/finalize-target/$MOTRIX_RUST_TARGET/release/motrix-qjs
+        packages/finalize-fs/dist/linux-$npm_config_target_arch/motrix-qjs
 
       - pnpm --config.verify-deps-before-run=false run build:builtin
       - pnpm --config.verify-deps-before-run=false run build:electron
@@ -294,6 +297,7 @@ modules:
         test -x "$unpacked/resources/extra/linux/$npm_config_target_arch/aria2c"
         test -x "$unpacked/resources/bin/motrix-native-host"
         test -x "$unpacked/resources/bin/motrix-finalize-fs"
+        test -x "$unpacked/resources/bin/motrix-qjs"
         rm "$unpacked/resources/bin/motrix-native-host"
         test ! -e "$unpacked/resources/bin/motrix-native-host"
         rm "$unpacked/chrome-sandbox"

@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+import path from 'node:path'
 import { admitDownloadSources } from '@core/task/source-admission'
 import {
   ENGINE_PERFORMANCE_PROFILES,
@@ -31,6 +33,8 @@ interface Aria2Rpc {
     totalLength?: string
     connections?: string
     downloadSpeed?: string
+    errorCode?: string
+    errorMessage?: string
   }>
   getGlobalOption?(): Promise<Record<string, string>>
   onDownloadComplete(handler: (event: Aria2Event) => void): void
@@ -42,14 +46,28 @@ interface SegmentResultLifecycle {
   removeDownloadResult(gid: string): Promise<void>
 }
 
+// Also cover stale snapshots and the interval before addUri resolves.
+export function isMediaDirectory(root: string, dir: string): boolean {
+  if (!dir) return false
+  const relative = path.relative(root, path.resolve(dir))
+  return (
+    relative === '' ||
+    (relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  )
+}
+
 export class Aria2SegmentClient implements SegmentAria2 {
   private readonly rpc: Aria2Rpc
   private readonly resultLifecycle: SegmentResultLifecycle
-  private readonly completeCallbacks: Array<(gid: string) => void> = []
-  private readonly errorCallbacks: Array<(gid: string) => void> = []
+  private readonly completeCallbacks = new Set<(gid: string) => void>()
+  private readonly errorCallbacks = new Set<(gid: string) => void>()
+  private readonly retired = new Map<string, number>()
   // Only the GID using extra splits owns a reservation. The reservation
   // exists before addUri resolves so parallel audio/video cannot both claim it.
   private readonly active = new Map<string, string | undefined>()
+  private readonly submitting = new Map<string, 'complete' | 'error' | null>()
   private readonly splitOrigins = new Set<string>()
   private readonly getPerformanceProfile: () => EnginePerformanceProfile
 
@@ -62,18 +80,21 @@ export class Aria2SegmentClient implements SegmentAria2 {
     this.getPerformanceProfile = getPerformanceProfile
     this.rpc = rpc
     this.resultLifecycle = resultLifecycle
-    rpc.onDownloadComplete((event) => {
-      this.releaseOrigin(event.gid)
-      for (const cb of this.completeCallbacks) {
-        cb(event.gid)
-      }
-    })
-    rpc.onDownloadError((event) => {
-      this.releaseOrigin(event.gid)
-      for (const cb of this.errorCallbacks) {
-        cb(event.gid)
-      }
-    })
+    rpc.onDownloadComplete(({ gid }) => this.notify(gid, 'complete'))
+    rpc.onDownloadError(({ gid }) => this.notify(gid, 'error'))
+  }
+
+  private notify(gid: string, kind: 'complete' | 'error') {
+    // A cached response can finish before addUri's RPC reply. Defer that
+    // notification until the caller has registered the returned GID.
+    if (this.submitting.has(gid)) {
+      this.submitting.set(gid, kind)
+      return
+    }
+    this.releaseOrigin(gid)
+    const handlers =
+      kind === 'complete' ? this.completeCallbacks : this.errorCallbacks
+    for (const cb of handlers) cb(gid)
   }
 
   /** Returns true while this gid is still owned by the segment lifecycle. */
@@ -81,12 +102,34 @@ export class Aria2SegmentClient implements SegmentAria2 {
     return this.active.has(gid)
   }
 
-  onComplete(cb: (gid: string) => void): void {
-    this.completeCallbacks.push(cb)
+  // Terminal RPC notifications can arrive after durable eviction. Retain
+  // only a bounded grace window for poll filtering, never for cancellation.
+  skipPolling(gid: string): boolean {
+    return this.active.has(gid) || (this.retired.get(gid) ?? 0) > Date.now()
   }
 
-  onError(cb: (gid: string) => void): void {
-    this.errorCallbacks.push(cb)
+  onComplete(cb: (gid: string) => void, signal?: AbortSignal) {
+    this.completeCallbacks.add(cb)
+    signal?.addEventListener('abort', () => this.completeCallbacks.delete(cb), {
+      once: true,
+    })
+  }
+
+  onError(cb: (gid: string) => void, signal?: AbortSignal) {
+    this.errorCallbacks.add(cb)
+    signal?.addEventListener('abort', () => this.errorCallbacks.delete(cb), {
+      once: true,
+    })
+  }
+
+  async failureReason(gid: string): Promise<string | undefined> {
+    const status = await this.rpc.tellStatus(gid, ['errorCode', 'errorMessage'])
+    const code = status.errorCode
+    // Only protocol codes may escape. Raw errors can contain signed URLs.
+    const http = /\bstatus=(\d{3})\b/.exec(status.errorMessage ?? '')?.[1]
+    if (http) return `HTTP ${http}`
+    if (code === '8') return 'Invalid range (aria2 8)'
+    return code && /^[1-9]\d{0,2}$/.test(code) ? `aria2 ${code}` : undefined
   }
 
   async addUri(
@@ -98,6 +141,9 @@ export class Aria2SegmentClient implements SegmentAria2 {
     )
     const options: Record<string, string | string[]> = {
       continue: 'false',
+      'allow-overwrite': 'false',
+      'auto-file-renaming': 'false',
+      // Never treat a stale part as resumable.
       dir: opts.dir,
       out: opts.out,
     }
@@ -130,8 +176,10 @@ export class Aria2SegmentClient implements SegmentAria2 {
     const auto = this.getPerformanceProfile() === 'auto'
     const size = opts.streamBytes
     let reservation: string | undefined
+    // Register ownership before aria2 can publish the first notification.
+    const requested = randomBytes(8).toString('hex')
     try {
-      if (fixedRange || (auto && !opts.wholeStream)) {
+      if (fixedRange || !opts.wholeStream) {
         // The caller's Range is repeated on every subrequest. Playlist
         // fragments already have their own concurrency policy.
         Object.assign(options, SINGLE_CONNECTION)
@@ -163,12 +211,23 @@ export class Aria2SegmentClient implements SegmentAria2 {
           }
         }
       }
-      const gid = await this.rpc.addUri(uris, options)
+      this.active.set(requested, undefined)
+      this.submitting.set(requested, null)
+      const gid = await this.rpc.addUri(uris, { ...options, gid: requested })
+      if (gid !== requested) this.active.delete(requested)
       this.active.set(gid, reservation)
+      const early = this.submitting.get(requested)
+      if (early)
+        setImmediate(() => {
+          if (this.active.has(gid)) this.notify(gid, early)
+        })
       return gid
     } catch (error) {
+      this.active.delete(requested)
       if (reservation) this.splitOrigins.delete(reservation)
       throw error
+    } finally {
+      this.submitting.delete(requested)
     }
   }
 
@@ -282,6 +341,10 @@ export class Aria2SegmentClient implements SegmentAria2 {
     // exposing the row as a standalone task in the meantime.
     await this.resultLifecycle.removeDownloadResult(gid)
     this.releaseOrigin(gid)
-    this.active.delete(gid)
+    if (this.active.delete(gid)) {
+      if (this.retired.size >= 2048)
+        this.retired.delete(this.retired.keys().next().value as string)
+      this.retired.set(gid, Date.now() + 15000)
+    }
   }
 }
