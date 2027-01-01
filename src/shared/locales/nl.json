@@ -2690,7 +2690,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Alle formaten tonen",
+    "allFormatsShort": "Alle",
     "allFormats": "Alle formaten",
+    "nextFormat": "Volgende: {{value}}",
     "sourceFormat": "Bronformaat",
     "issues": {
       "rateLimited": "De site beperkt het aantal verzoeken. Probeer het later opnieuw.",

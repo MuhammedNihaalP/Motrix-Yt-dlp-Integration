@@ -959,7 +959,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Alle Formate anzeigen",
+    "allFormatsShort": "Alle",
     "allFormats": "Alle Formate",
+    "nextFormat": "Als Nächstes: {{value}}",
     "sourceFormat": "Quellformat",
     "issues": {
       "rateLimited": "Die Website begrenzt die Anfragen. Versuche es später erneut.",

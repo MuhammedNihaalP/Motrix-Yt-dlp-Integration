@@ -959,7 +959,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Minden formátum megjelenítése",
+    "allFormatsShort": "Összes",
     "allFormats": "Minden formátum",
+    "nextFormat": "Következő: {{value}}",
     "sourceFormat": "Forrásformátum",
     "issues": {
       "rateLimited": "A webhely korlátozza a kéréseket. Próbálja újra később.",

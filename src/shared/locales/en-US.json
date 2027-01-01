@@ -959,7 +959,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Show all formats",
+    "allFormatsShort": "All",
     "allFormats": "All formats",
+    "nextFormat": "Next: {{value}}",
     "sourceFormat": "Source format",
     "issues": {
       "rateLimited": "The site is limiting requests. Try again later.",

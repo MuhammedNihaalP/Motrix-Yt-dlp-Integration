@@ -26,7 +26,7 @@ import type { AppSettings } from '@shared/types/settings'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMediaPage } from './store'
-import { videoRows } from './video-formats'
+import { nextVideoView, videoRows } from './video-formats'
 
 function quality(row: MediaFormat) {
   if (row.kind === 'audio')
@@ -67,7 +67,7 @@ function toggle(row: MediaFormat) {
 }
 
 const grid =
-  'grid grid-cols-[1.25rem_minmax(2.75rem,1fr)_minmax(3rem,1fr)_minmax(6rem,1.25fr)] items-center gap-x-2 ps-2 pe-4 @lg:grid-cols-[1.25rem_minmax(4rem,1fr)_minmax(4rem,1fr)_minmax(5rem,1.5fr)_minmax(4rem,1fr)_minmax(5rem,1fr)] @lg:ps-3 @lg:pe-5'
+  'grid grid-cols-[1.25rem_minmax(2.75rem,1fr)_minmax(4rem,1fr)_minmax(6rem,1.25fr)] items-center gap-x-2 ps-2 pe-4 @lg:grid-cols-[1.25rem_minmax(4rem,1fr)_minmax(5rem,1fr)_minmax(5rem,1.5fr)_minmax(4rem,1fr)_minmax(5rem,1fr)] @lg:ps-3 @lg:pe-5'
 
 function FormatRows({
   kind,
@@ -271,34 +271,45 @@ export function FormatList({
   )
   const active =
     view === 'recommended' ? (first?.sourceExt ?? first?.ext) : view
-  const next = active === 'mp4' ? 'webm' : 'mp4'
-  const label = `${t('mediaDownloads.sourceFormat')}: ${next === 'mp4' ? 'MP4' : 'WebM'}`
-  const formatSwitch =
-    sources.has('mp4') && sources.has('webm') && view !== 'all' ? (
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        disabled={busy}
-        className="shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground focus-visible:ring-1"
-        onClick={() => {
-          const keep = new Set(
-            formats
-              .filter(
-                (row) =>
-                  row.kind === 'audio' || (row.sourceExt ?? row.ext) === next
-              )
-              .map((row) => row.key)
-          )
-          useMediaPage.setState({
-            videoView: next,
-            selected: selected.filter((key) => keep.has(key)),
-          })
-        }}
-      >
-        <SwitchFormatIcon aria-hidden className="size-4" />
-      </button>
-    ) : null
+  const next = nextVideoView(sources, active, allowAll)
+  const label = t('mediaDownloads.nextFormat', {
+    value:
+      next === 'all'
+        ? t('mediaDownloads.allFormats')
+        : next === 'recommended'
+          ? t('mediaPicker.quality')
+          : next === 'mp4'
+            ? 'MP4'
+            : 'WebM',
+  })
+  const formatSwitch = next ? (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={busy}
+      className="inline-flex shrink-0 items-center gap-1 rounded p-0.5 normal-case hover:bg-accent hover:text-foreground focus-visible:ring-1"
+      onClick={() => {
+        setExpanded(next === 'all')
+        if (next === 'all' || next === 'recommended') return
+        const keep = new Set(
+          formats
+            .filter(
+              (row) =>
+                row.kind === 'audio' || (row.sourceExt ?? row.ext) === next
+            )
+            .map((row) => row.key)
+        )
+        useMediaPage.setState({
+          videoView: next,
+          selected: selected.filter((key) => keep.has(key)),
+        })
+      }}
+    >
+      <SwitchFormatIcon aria-hidden className="size-4" />
+      {view === 'all' && <span>({t('mediaDownloads.allFormatsShort')})</span>}
+    </button>
+  ) : null
   const sections = (
     [
       { id: 'video', label: t('mediaDownloads.video'), icon: VideoIcon },
@@ -316,7 +327,6 @@ export function FormatList({
   const activeTab = sections.some((section) => section.id === kind)
     ? kind
     : sections[0]?.id
-  const showToggle = activeTab === 'video' && allowAll && videos.length > 1
   return (
     <Tabs
       value={activeTab}
@@ -325,13 +335,8 @@ export function FormatList({
       }}
       className="@container min-h-0 flex-1 gap-3"
     >
-      <div
-        className={cn(
-          'shrink-0',
-          showToggle ? [grid, '@max-5xl:flex'] : 'flex items-center gap-2'
-        )}
-      >
-        <div className={cn('min-w-0', showToggle && 'col-span-2 @5xl:-ms-3')}>
+      <div className="flex shrink-0 items-center gap-2">
+        <div className="min-w-0">
           <TabsList
             aria-label={t('mediaDownloads.results')}
             className="min-w-0 max-w-full bg-tab-background"
@@ -366,18 +371,7 @@ export function FormatList({
             })}
           </TabsList>
         </div>
-        {showToggle && (
-          <button
-            type="button"
-            aria-pressed={expanded}
-            disabled={busy}
-            onClick={() => setExpanded(!expanded)}
-            className="col-span-2 max-w-full justify-self-start truncate rounded-md bg-transparent @max-5xl:max-w-[45%] @5xl:-ms-2 px-2 py-1 text-xs font-medium hover:bg-accent hover:text-accent-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-          >
-            {t('mediaDownloads.allFormats')}
-          </button>
-        )}
-        <div className="col-span-2 ms-auto">{notice}</div>
+        <div className="ms-auto">{notice}</div>
       </div>
       {sections.map(({ id, rows }) => (
         <TabsContent

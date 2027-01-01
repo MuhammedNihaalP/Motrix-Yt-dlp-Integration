@@ -979,7 +979,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Показывать все форматы",
+    "allFormatsShort": "Все",
     "allFormats": "Все форматы",
+    "nextFormat": "Далее: {{value}}",
     "sourceFormat": "Исходный формат",
     "issues": {
       "rateLimited": "Сайт ограничил количество запросов. Повторите попытку позже.",

@@ -959,7 +959,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Tüm biçimleri göster",
+    "allFormatsShort": "Tümü",
     "allFormats": "Tüm biçimler",
+    "nextFormat": "Sıradaki: {{value}}",
     "sourceFormat": "Kaynak biçimi",
     "issues": {
       "rateLimited": "Site istekleri sınırlıyor. Daha sonra tekrar deneyin.",

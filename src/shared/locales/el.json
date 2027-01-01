@@ -2690,7 +2690,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Εμφάνιση όλων των μορφών",
+    "allFormatsShort": "Όλες",
     "allFormats": "Όλες οι μορφές",
+    "nextFormat": "Επόμενο: {{value}}",
     "sourceFormat": "Μορφή πηγής",
     "issues": {
       "rateLimited": "Ο ιστότοπος περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα.",

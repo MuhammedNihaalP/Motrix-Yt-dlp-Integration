@@ -949,7 +949,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "显示所有格式",
+    "allFormatsShort": "全部",
     "allFormats": "全部格式",
+    "nextFormat": "下一个：{{value}}",
     "sourceFormat": "源格式",
     "issues": {
       "rateLimited": "网站暂时限制了访问，请稍后重试",

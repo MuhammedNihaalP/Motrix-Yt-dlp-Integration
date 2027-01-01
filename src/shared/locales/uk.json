@@ -2726,7 +2726,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Показувати всі формати",
+    "allFormatsShort": "Усі",
     "allFormats": "Усі формати",
+    "nextFormat": "Далі: {{value}}",
     "sourceFormat": "Формат джерела",
     "issues": {
       "rateLimited": "Сайт обмежив кількість запитів. Спробуйте пізніше.",

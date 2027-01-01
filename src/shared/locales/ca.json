@@ -2708,7 +2708,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Mostra tots els formats",
+    "allFormatsShort": "Tots",
     "allFormats": "Tots els formats",
+    "nextFormat": "Següent: {{value}}",
     "sourceFormat": "Format d’origen",
     "issues": {
       "rateLimited": "El lloc limita les sol·licituds. Torna-ho a provar més tard.",

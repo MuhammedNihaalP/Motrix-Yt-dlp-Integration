@@ -2690,7 +2690,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Vis alle formater",
+    "allFormatsShort": "Alle",
     "allFormats": "Alle formater",
+    "nextFormat": "Neste: {{value}}",
     "sourceFormat": "Kildeformat",
     "issues": {
       "rateLimited": "Nettstedet begrenser antall forespørsler. Prøv igjen senere.",

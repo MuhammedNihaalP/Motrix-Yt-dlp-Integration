@@ -2690,7 +2690,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Показване на всички формати",
+    "allFormatsShort": "Всички",
     "allFormats": "Всички формати",
+    "nextFormat": "Следващо: {{value}}",
     "sourceFormat": "Изходен формат на източника",
     "issues": {
       "rateLimited": "Сайтът ограничава заявките. Опитайте по-късно.",

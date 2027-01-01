@@ -2672,7 +2672,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "แสดงทุกรูปแบบ",
+    "allFormatsShort": "ทั้งหมด",
     "allFormats": "ทุกรูปแบบ",
+    "nextFormat": "ถัดไป: {{value}}",
     "sourceFormat": "รูปแบบต้นฉบับ",
     "issues": {
       "rateLimited": "เว็บไซต์กำลังจำกัดจำนวนคำขอ โปรดลองอีกครั้งในภายหลัง",

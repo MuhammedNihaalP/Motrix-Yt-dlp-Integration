@@ -617,14 +617,23 @@ it('groups by height and preserves exact selections across source filters', asyn
   expect(screen.getByText('MKV')).toBeVisible()
   const choose = (name: string) =>
     fireEvent.click(screen.getByRole('button', { name }))
-  choose('Source format: MP4')
+  const toggle = await screen.findByRole('button', {
+    name: 'Next: All formats',
+  })
+  expect(toggle).toHaveAttribute('title', 'Next: All formats')
+  expect(screen.queryByText('All formats')).toBeNull()
+  fireEvent.click(toggle)
+  expect(screen.getByText('(All)')).toBeVisible()
+  expect(toggle).toHaveAttribute('title', 'Next: MP4')
+  choose('Next: MP4')
+  expect(screen.queryByText('(All)')).toBeNull()
   expect(screen.getByText('MP4', { selector: 'span' })).toBeVisible()
-  choose('Source format: WebM')
+  expect(toggle).toHaveAttribute('title', 'Next: WebM')
+  choose('Next: WebM')
   fireEvent.click(screen.getByText('720p'))
-  choose('All formats')
+  choose('Next: All formats')
   expect(screen.getAllByText('720p')).toHaveLength(2)
-  choose('All formats')
-  expect(screen.getByText('MKV')).toBeVisible()
+  expect(screen.getByText('(All)')).toBeVisible()
   choose('Download now')
   await waitFor(() => expect(submit).toHaveBeenCalledOnce())
   expect(
@@ -655,7 +664,7 @@ it('hides advanced controls by default and filters unavailable resolutions', asy
   expect(screen.getByRole('checkbox', { name: /8000 kbps/ })).toBeVisible()
   expect(screen.queryByText('All formats')).toBeNull()
   expect(screen.queryByText('Recommended')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Source format: MP4' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next: MP4' }))
   expect(screen.queryByText('2160p')).toBeNull()
   expect(screen.getByText('720p')).toBeVisible()
 })
@@ -677,8 +686,14 @@ it('collapses All formats on disable and ignores an older enabled response', asy
     formats: [video, { ...video, key: 'e'.repeat(64) }],
   })
   await inspect()
-  fireEvent.click(await screen.findByRole('button', { name: 'All formats' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Next: All formats' })
+  )
   expect(screen.getAllByText('720p')).toHaveLength(2)
+  expect(screen.getByText('(All)')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Next: MP4' }))
+  expect(screen.getAllByText('720p')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Next: All formats' }))
   delay = true
   const older = refreshRendererSettings()
   delay = false
@@ -688,18 +703,21 @@ it('collapses All formats on disable and ignores an older enabled response', asy
     delayed.resolve({ media: { showAllFormats: true } })
     await older
   })
-  expect(screen.queryByText('All formats')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Next: All formats' })).toBeNull()
+  expect(screen.queryByText('(All)')).toBeNull()
   expect(screen.getAllByText('720p')).toHaveLength(1)
   enabled = true
   await act(refreshRendererSettings)
   expect(
-    await screen.findByRole('button', { name: 'All formats' })
-  ).toHaveAttribute('aria-pressed', 'false')
+    await screen.findByRole('button', { name: 'Next: All formats' })
+  ).toBeVisible()
+  expect(screen.queryByText('(All)')).toBeNull()
   invoke.mockRejectedValueOnce(new Error('settings unavailable'))
   await act(async () => {
     await expect(refreshRendererSettings()).rejects.toThrow(
       'settings unavailable'
     )
   })
-  expect(screen.queryByText('All formats')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Next: All formats' })).toBeNull()
+  expect(screen.queryByText('(All)')).toBeNull()
 })

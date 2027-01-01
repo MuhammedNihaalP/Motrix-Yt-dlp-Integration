@@ -949,7 +949,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "顯示所有格式",
+    "allFormatsShort": "全部",
     "allFormats": "所有格式",
+    "nextFormat": "下一個：{{value}}",
     "sourceFormat": "來源格式",
     "issues": {
       "rateLimited": "網站暫時限制了存取，請稍後再試",

@@ -949,7 +949,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "모든 형식 표시",
+    "allFormatsShort": "전체",
     "allFormats": "모든 형식",
+    "nextFormat": "다음: {{value}}",
     "sourceFormat": "원본 형식",
     "issues": {
       "rateLimited": "사이트에서 요청을 제한하고 있습니다. 잠시 후 다시 시도하세요.",

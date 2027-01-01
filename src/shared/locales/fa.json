@@ -2690,7 +2690,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "نمایش همهٔ قالب‌ها",
+    "allFormatsShort": "همه",
     "allFormats": "همهٔ قالب‌ها",
+    "nextFormat": "بعدی: {{value}}",
     "sourceFormat": "قالب منبع",
     "issues": {
       "rateLimited": "سایت تعداد درخواست‌ها را محدود کرده است. بعداً دوباره تلاش کنید.",

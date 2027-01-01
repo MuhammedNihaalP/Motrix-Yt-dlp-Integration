@@ -979,7 +979,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Pokaż wszystkie formaty",
+    "allFormatsShort": "Wszystkie",
     "allFormats": "Wszystkie formaty",
+    "nextFormat": "Następny: {{value}}",
     "sourceFormat": "Format źródłowy",
     "issues": {
       "rateLimited": "Witryna ogranicza liczbę żądań. Spróbuj ponownie później.",

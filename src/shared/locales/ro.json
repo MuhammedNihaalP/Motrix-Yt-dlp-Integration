@@ -2708,7 +2708,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Afișează toate formatele",
+    "allFormatsShort": "Toate",
     "allFormats": "Toate formatele",
+    "nextFormat": "Următorul: {{value}}",
     "sourceFormat": "Format sursă",
     "issues": {
       "rateLimited": "Site-ul limitează solicitările. Încearcă din nou mai târziu.",

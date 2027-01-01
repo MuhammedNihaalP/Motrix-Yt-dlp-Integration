@@ -42,3 +42,18 @@ export function videoRows(
   ])
   return rows.filter((row) => visible.has(row.key))
 }
+
+export function nextVideoView(
+  sources: Set<string>,
+  active: string | undefined,
+  allowAll: boolean
+): VideoView | undefined {
+  const cycle: VideoView[] = []
+  if (sources.has('mp4')) cycle.push('mp4')
+  if (sources.has('webm')) cycle.push('webm')
+  if (!cycle.length) cycle.push('recommended')
+  if (allowAll) cycle.push('all')
+  if (cycle.length < 2) return
+  const index = cycle.findIndex((view) => view === active)
+  return cycle[(index + 1) % cycle.length]
+}

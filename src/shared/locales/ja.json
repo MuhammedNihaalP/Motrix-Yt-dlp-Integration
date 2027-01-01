@@ -949,7 +949,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "すべての形式を表示",
+    "allFormatsShort": "すべて",
     "allFormats": "すべての形式",
+    "nextFormat": "次：{{value}}",
     "sourceFormat": "ソース形式",
     "issues": {
       "rateLimited": "サイトがアクセスを制限しています。しばらくしてから再試行してください。",

@@ -2762,7 +2762,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "عرض كل التنسيقات",
+    "allFormatsShort": "الكل",
     "allFormats": "كل التنسيقات",
+    "nextFormat": "التالي: {{value}}",
     "sourceFormat": "تنسيق المصدر",
     "issues": {
       "rateLimited": "يفرض الموقع حدًا على الطلبات. حاول مجددًا لاحقًا.",

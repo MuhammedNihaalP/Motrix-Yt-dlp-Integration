@@ -969,7 +969,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Mostrar todos os formatos",
+    "allFormatsShort": "Todos",
     "allFormats": "Todos os formatos",
+    "nextFormat": "Próximo: {{value}}",
     "sourceFormat": "Formato de origem",
     "issues": {
       "rateLimited": "O site está limitando as solicitações. Tente novamente mais tarde.",

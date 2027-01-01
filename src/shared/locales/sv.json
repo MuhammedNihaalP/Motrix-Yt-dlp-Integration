@@ -959,7 +959,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Visa alla format",
+    "allFormatsShort": "Alla",
     "allFormats": "Alla format",
+    "nextFormat": "Nästa: {{value}}",
     "sourceFormat": "Källformat",
     "issues": {
       "rateLimited": "Webbplatsen begränsar antalet förfrågningar. Försök igen senare.",

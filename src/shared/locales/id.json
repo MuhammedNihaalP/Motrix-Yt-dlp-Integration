@@ -949,7 +949,9 @@
   },
   "mediaDownloads": {
     "showAllFormats": "Tampilkan semua format",
+    "allFormatsShort": "Semua",
     "allFormats": "Semua format",
+    "nextFormat": "Berikutnya: {{value}}",
     "sourceFormat": "Format sumber",
     "issues": {
       "rateLimited": "Situs membatasi permintaan. Coba lagi nanti.",

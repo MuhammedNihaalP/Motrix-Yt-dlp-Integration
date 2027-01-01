@@ -1,6 +1,6 @@
 import type { MediaFormat } from '@shared/schemas/media-format'
 import { expect, it } from 'vitest'
-import { videoRows } from './video-formats'
+import { nextVideoView, videoRows } from './video-formats'
 
 const base: MediaFormat = {
   key: 'a',
@@ -42,4 +42,22 @@ it('keeps separate entries and unknown resolutions', () => {
     { ...base, key: 'd', height: undefined },
   ]
   expect(videoRows(rows, 'recommended', [])).toEqual(rows)
+})
+
+it.each(['mp4', 'webm'])(
+  'cycles a single %s source only when enabled',
+  (source) => {
+    const sources = new Set([source])
+    expect(nextVideoView(sources, source, false)).toBeUndefined()
+    expect(nextVideoView(sources, source, true)).toBe('all')
+    expect(nextVideoView(sources, 'all', true)).toBe(source)
+  }
+)
+
+it('adds All after WebM and wraps to MP4', () => {
+  const sources = new Set(['webm', 'mp4'])
+  expect(nextVideoView(sources, 'mp4', true)).toBe('webm')
+  expect(nextVideoView(sources, 'webm', true)).toBe('all')
+  expect(nextVideoView(sources, 'all', true)).toBe('mp4')
+  expect(nextVideoView(sources, 'webm', false)).toBe('mp4')
 })
