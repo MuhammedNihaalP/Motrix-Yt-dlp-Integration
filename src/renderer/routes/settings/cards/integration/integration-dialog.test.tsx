@@ -158,6 +158,57 @@ describe('IntegrationDialog scaffold', () => {
     expect(transport.invoke).not.toHaveBeenCalledWith(Queries.GetYtdlpDetection)
   })
 
+  it.each([true, false])(
+    'saves All formats when it is the only change (initial %s)',
+    async (initial) => {
+      const user = userEvent.setup()
+      const original = vi.mocked(transport.invoke).getMockImplementation()!
+      vi.mocked(transport.invoke).mockImplementation(
+        async (channel, ...args) => {
+          if (channel === Queries.GetSettings)
+            return {
+              app: DEFAULT_APP_SETTINGS,
+              media: {
+                ...DEFAULT_MEDIA_SETTINGS,
+                ytdlpEnabled: true,
+                showAllFormats: initial,
+              },
+            }
+          return original(channel, ...args)
+        }
+      )
+      try {
+        render(
+          <IntegrationDialog
+            open
+            focusMedia
+            onClose={() => {}}
+            labelKey="settings.cards.integration.title"
+            descKey="settings.cards.integration.desc"
+          />
+        )
+        const toggle = await screen.findByRole('switch', {
+          name: i18n.t('mediaDownloads.showAllFormats'),
+        })
+        await waitFor(() =>
+          expect(toggle).toHaveAttribute('aria-checked', String(initial))
+        )
+        await user.click(toggle)
+        expect(toggle).toHaveAttribute('aria-checked', String(!initial))
+        await user.click(
+          screen.getByRole('button', { name: i18n.t('common.save') })
+        )
+        await waitFor(() =>
+          expect(transport.invoke).toHaveBeenCalledWith(
+            Commands.UpdateSettings,
+            { media: { showAllFormats: !initial } }
+          )
+        )
+      } finally {
+        vi.mocked(transport.invoke).mockImplementation(original)
+      }
+    }
+  )
   it.each(['darwin', 'web'] as const)(
     'saves independent media recognition and selection preferences on %s',
     async (platform) => {
@@ -189,6 +240,11 @@ describe('IntegrationDialog scaffold', () => {
       expect(recognition).not.toHaveAttribute('aria-disabled', 'true')
       await user.click(recognition)
       expect(recognition).not.toBeChecked()
+      const showAll = tool.getByRole('switch', {
+        name: i18n.t('mediaDownloads.showAllFormats'),
+      })
+      expect(showAll).not.toBeChecked()
+      await user.click(showAll)
       expect(tool.getByRole('switch', ask)).not.toBeChecked()
       expect(tool.queryByRole('switch', timeout)).toBeNull()
       await user.click(tool.getByRole('switch', ask))
@@ -201,6 +257,7 @@ describe('IntegrationDialog scaffold', () => {
           media: {
             ytdlpEnabled: true,
             autoDetectMediaLinks: false,
+            showAllFormats: true,
             selectBeforeDownload: true,
             autoDownloadAfterSelectionTimeout: true,
           },

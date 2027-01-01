@@ -34,6 +34,7 @@ export function YtdlpSettingsCard({
     name:
       | 'media.ytdlpEnabled'
       | 'media.autoDetectMediaLinks'
+      | 'media.showAllFormats'
       | 'media.selectBeforeDownload'
       | 'media.autoDownloadAfterSelectionTimeout',
     label: string
@@ -86,6 +87,7 @@ export function YtdlpSettingsCard({
           t('settings.integration.media.ytdlp.autoDetectMediaLinks')
         )}
         {toggle('media.selectBeforeDownload', t('mediaPicker.ask'))}
+        {toggle('media.showAllFormats', t('mediaDownloads.showAllFormats'))}
         {prompt && (
           <div className="ms-1 border-s ps-3">
             {toggle(

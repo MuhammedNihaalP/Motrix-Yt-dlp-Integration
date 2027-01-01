@@ -948,6 +948,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "すべての形式を表示",
+    "allFormats": "すべての形式",
+    "sourceFormat": "ソース形式",
     "issues": {
       "rateLimited": "サイトがアクセスを制限しています。しばらくしてから再試行してください。",
       "jsRuntime": "対応する JavaScript ランタイムが見つかりません",

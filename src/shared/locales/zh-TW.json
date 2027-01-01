@@ -948,6 +948,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "顯示所有格式",
+    "allFormats": "所有格式",
+    "sourceFormat": "來源格式",
     "issues": {
       "rateLimited": "網站暫時限制了存取，請稍後再試",
       "jsRuntime": "找不到可用的 JavaScript 執行環境",

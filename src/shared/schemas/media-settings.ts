@@ -12,6 +12,7 @@ export const mediaSettingsSchema = z.object({
   // retain automatic detection of known playback URLs in New Task.
   ytdlpEnabled: z.boolean().catch(false),
   autoDetectMediaLinks: z.boolean().catch(true),
+  showAllFormats: z.boolean().catch(false),
   selectBeforeDownload: z.boolean().catch(false),
   autoDownloadAfterSelectionTimeout: z.boolean().catch(false),
   // An empty path uses PATH / MOTRIX_YT_DLP_PATH.
@@ -26,10 +27,12 @@ export const mediaSettingsSchema = z.object({
 export type MediaSettings = Omit<
   z.infer<typeof mediaSettingsSchema>,
   | 'autoDetectMediaLinks'
+  | 'showAllFormats'
   | 'selectBeforeDownload'
   | 'autoDownloadAfterSelectionTimeout'
 > & {
   autoDetectMediaLinks?: boolean
+  showAllFormats?: boolean
   selectBeforeDownload?: boolean
   autoDownloadAfterSelectionTimeout?: boolean
 }

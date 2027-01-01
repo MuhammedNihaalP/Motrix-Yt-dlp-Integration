@@ -2707,6 +2707,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Afficher tous les formats",
+    "allFormats": "Tous les formats",
+    "sourceFormat": "Format source",
     "issues": {
       "rateLimited": "Le site limite les requêtes. Réessayez plus tard.",
       "jsRuntime": "Aucun environnement JavaScript compatible détecté",

@@ -106,6 +106,7 @@ const DEFAULT_MEDIA_SETTINGS_PLAIN = {
   ffmpegStagingMB: 4096,
   ffmpegOpTimeoutSec: 1800,
   autoDetectMediaLinks: true,
+  showAllFormats: false,
   selectBeforeDownload: false,
   autoDownloadAfterSelectionTimeout: false,
   ytdlpEnabled: false,

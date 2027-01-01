@@ -3,6 +3,7 @@ import '@renderer/lib/i18n'
 import { AddTaskForm } from '@renderer/components/add-task/add-task-form'
 import { toast } from '@renderer/components/ui/toast'
 import { openAddTaskDialog } from '@renderer/lib/open-add-task-dialog'
+import { refreshRendererSettings } from '@renderer/lib/settings-refresh'
 import { transport } from '@renderer/lib/transport'
 import {
   type PlatformServices,
@@ -586,4 +587,119 @@ it('takes a single dropped page link, discards stale formats and leaves file dro
   expect(box).toHaveValue('')
   expect(screen.getByRole('alert')).toBeVisible()
   expect(submit).not.toHaveBeenCalled()
+})
+
+it('groups by height and preserves exact selections across source filters', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  const original = invoke.getMockImplementation()!
+  invoke.mockImplementation(async (key, ...args) =>
+    key === Queries.GetSettings
+      ? {
+          app: { defaultSaveDir: '/files' },
+          media: { showAllFormats: true, ytdlpEnabled: true },
+        }
+      : original(key, ...args)
+  )
+  const webm = {
+    ...video,
+    key: 'c'.repeat(64),
+    sourceExt: 'webm',
+    ext: 'mkv',
+    videoCodec: 'vp9',
+    fps: 60,
+    hdr: true,
+    requiresFfmpeg: true,
+  }
+  invoke.mockResolvedValueOnce({ ...catalog, formats: [video, webm, audio] })
+  await inspect()
+  expect(await screen.findAllByText('720p')).toHaveLength(1)
+  expect(screen.getByText('MKV')).toBeVisible()
+  const choose = (name: string) =>
+    fireEvent.click(screen.getByRole('button', { name }))
+  choose('Source format: MP4')
+  expect(screen.getByText('MP4', { selector: 'span' })).toBeVisible()
+  choose('Source format: WebM')
+  fireEvent.click(screen.getByText('720p'))
+  choose('All formats')
+  expect(screen.getAllByText('720p')).toHaveLength(2)
+  choose('All formats')
+  expect(screen.getByText('MKV')).toBeVisible()
+  choose('Download now')
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce())
+  expect(
+    submit.mock.calls[0][0].requests.map(
+      (r: { mediaFormatKey: string }) => r.mediaFormatKey
+    )
+  ).toEqual([webm.key])
+})
+
+it('hides advanced controls by default and filters unavailable resolutions', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  invoke.mockResolvedValueOnce({
+    ...catalog,
+    formats: [
+      {
+        ...video,
+        key: 'd'.repeat(64),
+        height: 2160,
+        ext: 'webm',
+        bitrate: 8000,
+      },
+      video,
+    ],
+  })
+  await inspect()
+  expect(await screen.findByText('2160p')).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: /8000 kbps/ })).toBeVisible()
+  expect(screen.queryByText('All formats')).toBeNull()
+  expect(screen.queryByText('Recommended')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Source format: MP4' }))
+  expect(screen.queryByText('2160p')).toBeNull()
+  expect(screen.getByText('720p')).toBeVisible()
+})
+
+it('collapses All formats on disable and ignores an older enabled response', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  const original = invoke.getMockImplementation()!
+  let enabled = true
+  const delayed = Promise.withResolvers<unknown>()
+  let delay = false
+  invoke.mockImplementation(async (key, ...args) => {
+    if (key !== Queries.GetSettings) return original(key, ...args)
+    if (delay) return delayed.promise
+    return { media: { showAllFormats: enabled } }
+  })
+  invoke.mockResolvedValueOnce({
+    ...catalog,
+    formats: [video, { ...video, key: 'e'.repeat(64) }],
+  })
+  await inspect()
+  fireEvent.click(await screen.findByRole('button', { name: 'All formats' }))
+  expect(screen.getAllByText('720p')).toHaveLength(2)
+  delay = true
+  const older = refreshRendererSettings()
+  delay = false
+  enabled = false
+  await act(async () => {
+    await refreshRendererSettings()
+    delayed.resolve({ media: { showAllFormats: true } })
+    await older
+  })
+  expect(screen.queryByText('All formats')).toBeNull()
+  expect(screen.getAllByText('720p')).toHaveLength(1)
+  enabled = true
+  await act(refreshRendererSettings)
+  expect(
+    await screen.findByRole('button', { name: 'All formats' })
+  ).toHaveAttribute('aria-pressed', 'false')
+  invoke.mockRejectedValueOnce(new Error('settings unavailable'))
+  await act(async () => {
+    await expect(refreshRendererSettings()).rejects.toThrow(
+      'settings unavailable'
+    )
+  })
+  expect(screen.queryByText('All formats')).toBeNull()
 })

@@ -968,6 +968,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Mostrar todos los formatos",
+    "allFormats": "Todos los formatos",
+    "sourceFormat": "Formato de origen",
     "issues": {
       "rateLimited": "El sitio está limitando las solicitudes. Vuelve a intentarlo más tarde.",
       "jsRuntime": "No se encontró un entorno de JavaScript compatible",

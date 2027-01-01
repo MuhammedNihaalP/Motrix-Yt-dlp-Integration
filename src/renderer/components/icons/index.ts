@@ -418,6 +418,11 @@ export const RestartIcon = /* @__PURE__ */ createIcon(
   'lucide'
 )
 export const ResumeIcon = /* @__PURE__ */ createIcon('resume', Play, 'lucide')
+export const SwitchFormatIcon = /* @__PURE__ */ createIcon(
+  'switch-format',
+  Repeat2,
+  'lucide'
+)
 export const RetryIcon = /* @__PURE__ */ createIcon('retry', Repeat2, 'lucide')
 export const RevealFolderIcon = /* @__PURE__ */ createIcon(
   'reveal-folder',

@@ -2761,6 +2761,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "عرض كل التنسيقات",
+    "allFormats": "كل التنسيقات",
+    "sourceFormat": "تنسيق المصدر",
     "issues": {
       "rateLimited": "يفرض الموقع حدًا على الطلبات. حاول مجددًا لاحقًا.",
       "jsRuntime": "لم يتم العثور على بيئة تشغيل JavaScript مدعومة",

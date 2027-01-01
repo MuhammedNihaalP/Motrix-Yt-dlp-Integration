@@ -2689,6 +2689,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Alle formaten tonen",
+    "allFormats": "Alle formaten",
+    "sourceFormat": "Bronformaat",
     "issues": {
       "rateLimited": "De site beperkt het aantal verzoeken. Probeer het later opnieuw.",
       "jsRuntime": "Geen ondersteunde JavaScript-runtime gevonden",

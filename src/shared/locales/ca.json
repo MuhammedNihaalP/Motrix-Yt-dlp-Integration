@@ -2707,6 +2707,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Mostra tots els formats",
+    "allFormats": "Tots els formats",
+    "sourceFormat": "Format d’origen",
     "issues": {
       "rateLimited": "El lloc limita les sol·licituds. Torna-ho a provar més tard.",
       "jsRuntime": "No s’ha trobat cap entorn de JavaScript compatible",

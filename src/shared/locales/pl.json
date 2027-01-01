@@ -978,6 +978,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Pokaż wszystkie formaty",
+    "allFormats": "Wszystkie formaty",
+    "sourceFormat": "Format źródłowy",
     "issues": {
       "rateLimited": "Witryna ogranicza liczbę żądań. Spróbuj ponownie później.",
       "jsRuntime": "Nie znaleziono obsługiwanego środowiska JavaScript",

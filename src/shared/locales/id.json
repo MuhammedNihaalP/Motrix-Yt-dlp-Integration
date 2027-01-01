@@ -948,6 +948,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Tampilkan semua format",
+    "allFormats": "Semua format",
+    "sourceFormat": "Format sumber",
     "issues": {
       "rateLimited": "Situs membatasi permintaan. Coba lagi nanti.",
       "jsRuntime": "Runtime JavaScript yang didukung tidak ditemukan",

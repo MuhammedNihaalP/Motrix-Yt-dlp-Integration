@@ -2689,6 +2689,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Показване на всички формати",
+    "allFormats": "Всички формати",
+    "sourceFormat": "Изходен формат на източника",
     "issues": {
       "rateLimited": "Сайтът ограничава заявките. Опитайте по-късно.",
       "jsRuntime": "Не е открита поддържана среда за JavaScript",

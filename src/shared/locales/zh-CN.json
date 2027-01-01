@@ -948,6 +948,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "显示所有格式",
+    "allFormats": "全部格式",
+    "sourceFormat": "源格式",
     "issues": {
       "rateLimited": "网站暂时限制了访问，请稍后重试",
       "jsRuntime": "未找到可用的 JavaScript 运行时",

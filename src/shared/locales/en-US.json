@@ -958,6 +958,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Show all formats",
+    "allFormats": "All formats",
+    "sourceFormat": "Source format",
     "issues": {
       "rateLimited": "The site is limiting requests. Try again later.",
       "jsRuntime": "No supported JavaScript runtime found",

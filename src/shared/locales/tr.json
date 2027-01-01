@@ -958,6 +958,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Tüm biçimleri göster",
+    "allFormats": "Tüm biçimler",
+    "sourceFormat": "Kaynak biçimi",
     "issues": {
       "rateLimited": "Site istekleri sınırlıyor. Daha sonra tekrar deneyin.",
       "jsRuntime": "Desteklenen bir JavaScript çalışma ortamı bulunamadı",

@@ -948,6 +948,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "모든 형식 표시",
+    "allFormats": "모든 형식",
+    "sourceFormat": "원본 형식",
     "issues": {
       "rateLimited": "사이트에서 요청을 제한하고 있습니다. 잠시 후 다시 시도하세요.",
       "jsRuntime": "지원되는 JavaScript 런타임을 찾을 수 없습니다",

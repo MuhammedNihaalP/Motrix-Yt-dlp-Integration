@@ -285,6 +285,14 @@ function itemPlans(
         ...(audioOnly
           ? {}
           : {
+              ...(stream.ext === 'webm' || stream.ext === 'mp4'
+                ? { sourceExt: stream.ext as 'webm' | 'mp4' }
+                : {}),
+              ...(/^(?:HDR(?:10\+?)?|HLG|DV|DOLBY VISION)$/i.test(
+                stream.dynamic_range ?? ''
+              )
+                ? { hdr: true as const }
+                : {}),
               height: stream.height,
               fps: stream.fps,
               videoCodec: stream.vcodec,
@@ -292,7 +300,10 @@ function itemPlans(
         audioCodec: sound.acodec === 'none' ? undefined : sound.acodec,
         ...(videoOnly && !other ? { videoOnly: true as const } : {}),
         language: sound.language,
-        bitrate: audioOnly ? (stream.abr ?? stream.tbr) : stream.tbr,
+        // Total bitrate represents a single track only when the other track is absent.
+        bitrate: audioOnly
+          ? (stream.abr ?? stream.tbr)
+          : (stream.vbr ?? (videoOnly ? stream.tbr : undefined)),
         ...transferSize(tracks, duration),
       },
     })

@@ -948,6 +948,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Hiển thị tất cả định dạng",
+    "allFormats": "Tất cả định dạng",
+    "sourceFormat": "Định dạng nguồn",
     "issues": {
       "rateLimited": "Trang web đang giới hạn số yêu cầu. Vui lòng thử lại sau.",
       "jsRuntime": "Không tìm thấy môi trường chạy JavaScript được hỗ trợ",

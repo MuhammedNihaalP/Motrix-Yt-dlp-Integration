@@ -2671,6 +2671,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "แสดงทุกรูปแบบ",
+    "allFormats": "ทุกรูปแบบ",
+    "sourceFormat": "รูปแบบต้นฉบับ",
     "issues": {
       "rateLimited": "เว็บไซต์กำลังจำกัดจำนวนคำขอ โปรดลองอีกครั้งในภายหลัง",
       "jsRuntime": "ไม่พบรันไทม์ JavaScript ที่รองรับ",

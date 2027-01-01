@@ -958,6 +958,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Alle Formate anzeigen",
+    "allFormats": "Alle Formate",
+    "sourceFormat": "Quellformat",
     "issues": {
       "rateLimited": "Die Website begrenzt die Anfragen. Versuche es später erneut.",
       "jsRuntime": "Keine unterstützte JavaScript-Laufzeit gefunden",

@@ -581,3 +581,77 @@ describe('createYtdlpMediaResolver', () => {
     expect(await resolver('https://youtube.com/watch?v=x')).toBeNull()
   })
 })
+
+it('keeps WebM source and HDR metadata separate from the merged output', () => {
+  const info = {
+    id: 'm',
+    title: 'Movie',
+    formats: [
+      {
+        format_id: '1',
+        url: 'https://example.org/v.webm',
+        ext: 'webm',
+        vcodec: 'vp9',
+        acodec: 'none',
+        height: 720,
+        dynamic_range: 'HDR10',
+      },
+      {
+        format_id: '2',
+        url: 'https://example.org/a.webm',
+        ext: 'webm',
+        vcodec: 'none',
+        acodec: 'opus',
+      },
+    ],
+  }
+  const plans = pageFormatPlans(info, 'https://example.org/watch', true)
+  expect(plans.find((p) => p.format.kind === 'video')?.format).toMatchObject({
+    sourceExt: 'webm',
+    hdr: true,
+    ext: 'mkv',
+  })
+})
+
+it.each([
+  ['avc1', 'aac', 1200, 128, 1328, 1200],
+  ['avc1', 'aac', undefined, 128, 1328, undefined],
+  ['avc1', 'none', undefined, undefined, 1200, 1200],
+  ['none', 'opus', undefined, 128, 140, 128],
+  ['none', 'opus', undefined, undefined, 140, 140],
+] as const)(
+  'uses only per-track bitrate for %s + %s (%s, %s, %s)',
+  (vcodec, acodec, vbr, abr, tbr, expected) => {
+    const format = {
+      format_id: 'v',
+      url: 'https://example.org/v.mp4',
+      ext: 'mp4',
+      vcodec,
+      acodec,
+      vbr,
+      abr,
+      tbr,
+      height: 720,
+    }
+    const info = {
+      id: 'm',
+      title: 'Movie',
+      formats:
+        acodec === 'none'
+          ? [
+              format,
+              {
+                ...format,
+                format_id: 'a',
+                url: 'https://example.org/a.m4a',
+                ext: 'm4a',
+                vcodec: 'none',
+                acodec: 'aac',
+              },
+            ]
+          : [format],
+    }
+    const plans = pageFormatPlans(info, 'https://example.org/watch', true)
+    expect(plans[0].format.bitrate).toBe(expected)
+  }
+)

@@ -2725,6 +2725,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Показувати всі формати",
+    "allFormats": "Усі формати",
+    "sourceFormat": "Формат джерела",
     "issues": {
       "rateLimited": "Сайт обмежив кількість запитів. Спробуйте пізніше.",
       "jsRuntime": "Не знайдено сумісного середовища виконання JavaScript",

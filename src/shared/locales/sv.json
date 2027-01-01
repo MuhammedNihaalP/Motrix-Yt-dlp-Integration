@@ -958,6 +958,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Visa alla format",
+    "allFormats": "Alla format",
+    "sourceFormat": "Källformat",
     "issues": {
       "rateLimited": "Webbplatsen begränsar antalet förfrågningar. Försök igen senare.",
       "jsRuntime": "Ingen kompatibel JavaScript-miljö hittades",

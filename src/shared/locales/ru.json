@@ -978,6 +978,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Показывать все форматы",
+    "allFormats": "Все форматы",
+    "sourceFormat": "Исходный формат",
     "issues": {
       "rateLimited": "Сайт ограничил количество запросов. Повторите попытку позже.",
       "jsRuntime": "Не найдена совместимая среда выполнения JavaScript",

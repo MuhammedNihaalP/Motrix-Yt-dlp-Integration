@@ -2689,6 +2689,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "نمایش همهٔ قالب‌ها",
+    "allFormats": "همهٔ قالب‌ها",
+    "sourceFormat": "قالب منبع",
     "issues": {
       "rateLimited": "سایت تعداد درخواست‌ها را محدود کرده است. بعداً دوباره تلاش کنید.",
       "jsRuntime": "محیط اجرای سازگار با JavaScript پیدا نشد",

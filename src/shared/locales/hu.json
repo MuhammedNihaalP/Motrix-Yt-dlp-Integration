@@ -958,6 +958,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Minden formátum megjelenítése",
+    "allFormats": "Minden formátum",
+    "sourceFormat": "Forrásformátum",
     "issues": {
       "rateLimited": "A webhely korlátozza a kéréseket. Próbálja újra később.",
       "jsRuntime": "Nem található támogatott JavaScript-futtatókörnyezet",

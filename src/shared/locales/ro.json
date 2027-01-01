@@ -2707,6 +2707,9 @@
     }
   },
   "mediaDownloads": {
+    "showAllFormats": "Afișează toate formatele",
+    "allFormats": "Toate formatele",
+    "sourceFormat": "Format sursă",
     "issues": {
       "rateLimited": "Site-ul limitează solicitările. Încearcă din nou mai târziu.",
       "jsRuntime": "Nu s-a găsit un mediu JavaScript compatibil",
