@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import '@renderer/lib/i18n'
 import { AddTaskForm } from '@renderer/components/add-task/add-task-form'
 import { toast } from '@renderer/components/ui/toast'
+import { forgetVideoToolStatus } from '@renderer/hooks/use-video-tool-status'
 import { openAddTaskDialog } from '@renderer/lib/open-add-task-dialog'
 import { refreshRendererSettings } from '@renderer/lib/settings-refresh'
 import { transport } from '@renderer/lib/transport'
@@ -79,6 +80,7 @@ const mount = () =>
   )
 beforeEach(() => {
   vi.clearAllMocks()
+  forgetVideoToolStatus()
   submit.mockResolvedValue([])
   invoke.mockImplementation(async (key, ...args) => {
     if (key === Queries.GetYtdlpDetection)
@@ -337,6 +339,17 @@ it('ignores a late response when a newer link has replaced the page', async () =
     Commands.MediaPreview,
     expect.objectContaining({ action: 'cancel' })
   )
+})
+
+it('reuses both ready tools when returning to Media', async () => {
+  const first = mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  first.unmount()
+  mount()
+  expect(screen.getByRole('textbox', { name: 'Page URL' })).toBeVisible()
+  for (const query of [Queries.GetYtdlpDetection, Queries.GetFfmpegDetection]) {
+    expect(invoke.mock.calls.filter(([key]) => key === query)).toHaveLength(1)
+  }
 })
 
 it('directs users to media tools when extraction is disabled, with no inspection', async () => {

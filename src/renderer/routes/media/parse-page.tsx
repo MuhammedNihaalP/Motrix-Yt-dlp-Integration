@@ -408,7 +408,7 @@ function MediaActions({ available }: { available: MediaBatch['formats'] }) {
 
 export function MediaParsePage() {
   const { t } = useTranslation()
-  const tool = useVideoToolStatus(true)
+  const tool = useVideoToolStatus(true, true)
   const ffmpeg = useFfmpegStatus()
   const { previewId, url, catalog, error, submitting } = useMediaPage()
   const [dragging, setDragging] = useState(false)

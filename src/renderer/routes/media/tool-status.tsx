@@ -10,13 +10,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@renderer/components/ui/popover'
-import { useTransportMirror } from '@renderer/hooks/use-transport-mirror'
+import { useMediaToolStatus } from '@renderer/hooks/use-video-tool-status'
 import { mediaInspectionMessages } from '@renderer/lib/media-selection'
 import { openAddTaskDialog } from '@renderer/lib/open-add-task-dialog'
 import { transport } from '@renderer/lib/transport'
 import { usePlatformServices } from '@renderer/platform/services'
 import { EXTERNAL_URLS } from '@shared/external-urls'
-import { Events } from '@shared/protocol/events'
 import { Queries } from '@shared/protocol/queries'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,7 +33,7 @@ const detectionSchema = z.object({
 
 type FfmpegStatus =
   'checking' | 'ready' | 'missing' | 'incompatible' | 'blocked' | 'failed'
-function ffmpegStatus(result: unknown): FfmpegStatus {
+function ffmpegStatus(result: unknown): Exclude<FfmpegStatus, 'checking'> {
   const parsed = detectionSchema.safeParse(result)
   if (!parsed.success) return 'failed'
   const { active, candidates } = parsed.data
@@ -48,19 +47,11 @@ function ffmpegStatus(result: unknown): FfmpegStatus {
 }
 
 export function useFfmpegStatus() {
-  const [status, setStatus] = useState<FfmpegStatus>('checking')
-  const { refresh } = useTransportMirror({
-    events: [Events.MediaToolsChanged],
-    refreshOnSettingsSave: true,
-    refetchOnVisibility: true,
-    load: async (stale) => {
-      const result = await transport
-        .invoke(Queries.GetFfmpegDetection)
-        .catch(() => null)
-      if (!stale()) setStatus(ffmpegStatus(result))
-    },
-  })
-  return { status, refresh }
+  return useMediaToolStatus('ffmpeg', async () =>
+    ffmpegStatus(
+      await transport.invoke(Queries.GetFfmpegDetection).catch(() => null)
+    )
+  )
 }
 
 function SettingsLink({
