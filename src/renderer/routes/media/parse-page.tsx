@@ -293,7 +293,7 @@ function MediaSummary({
 function MediaActions({ available }: { available: MediaBatch['formats'] }) {
   const { t } = useTranslation()
   const { formatBytes } = useByteFormat()
-  const platform = usePlatformServices()
+  const navigate = useNavigate()
   const { url, previewId, catalog, selected, subtitles, submitting, pending } =
     useMediaPage()
   const formats = available.filter((row) => selected.includes(row.key))
@@ -354,11 +354,17 @@ function MediaActions({ available }: { available: MediaBatch['formats'] }) {
       await submitMediaBatch({ ...prefill, saveDir }, batch, pending)
       if (!active()) return
       useMediaPage.setState({ selected: [], subtitles: [] })
-      platform.notify(
-        'info',
-        formats.length > 1 ? 'task.add.batchCreated' : 'task.add.created',
-        { count: formats.length }
-      )
+      toast.add({
+        type: 'success',
+        title: t(
+          formats.length > 1 ? 'task.add.batchCreated' : 'task.add.created',
+          { count: formats.length }
+        ),
+        actionProps: {
+          children: t('nav.downloads'),
+          onClick: () => void navigate('/downloads/all'),
+        },
+      })
     } catch {
       if (active()) useMediaPage.setState({ error: 'submission' })
     } finally {

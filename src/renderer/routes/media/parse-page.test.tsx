@@ -12,7 +12,7 @@ import { Commands } from '@shared/protocol/commands'
 import { Queries } from '@shared/protocol/queries'
 import { addTaskPrefillSchema } from '@shared/schemas/add-task'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MediaParsePage } from './parse-page'
 import { openMediaReplay, resetMediaPage, useMediaPage } from './store'
@@ -63,10 +63,15 @@ const catalog = {
   subtitles: [],
 }
 const submit = vi.fn()
+function CurrentPath() {
+  return <span>{useLocation().pathname}</span>
+}
+
 const mount = () =>
   render(
     <PlatformServicesProvider services={services}>
       <MemoryRouter>
+        <CurrentPath />
         <MediaParsePage />
       </MemoryRouter>
     </PlatformServicesProvider>
@@ -129,6 +134,30 @@ it('restores the original page, exact audio row and destination, then waits for 
     filename: 'song.m4a',
   })
 })
+
+it.each([
+  [false, 'Task added'],
+  [true, '2 tasks added'],
+] as const)(
+  'opens Downloads only from the success action (batch %s)',
+  async (batch, title) => {
+    mount()
+    await inspect()
+    fireEvent.click(await screen.findByText('720p'))
+    if (batch) {
+      fireEvent.click(screen.getByRole('tab', { name: /Audio/ }))
+      fireEvent.click(await screen.findByText('160 kbps'))
+    }
+    fireEvent.click(screen.getByText('Download now'))
+    await waitFor(() => expect(toast.add).toHaveBeenCalledOnce())
+    const notice = vi.mocked(toast.add).mock.calls[0][0]
+    expect(notice.title).toBe(title)
+    expect(screen.queryByText('/downloads/all')).toBeNull()
+    render(<button type="button" {...notice.actionProps} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Downloads' }))
+    expect(await screen.findByText('/downloads/all')).toBeVisible()
+  }
+)
 
 async function inspect() {
   const box = await screen.findByRole('textbox', { name: 'Page URL' })
@@ -236,6 +265,7 @@ it('retries only the chosen audio with its original ID after a lost mixed-batch 
   submit.mockRejectedValueOnce(new Error('disconnected'))
   fireEvent.click(screen.getByText('Download now'))
   await screen.findByRole('alert')
+  expect(toast.add).not.toHaveBeenCalled()
   const initial = submit.mock.calls[0][0]
   const id = initial.requests[1].requestId
   expect(initial.options[id].choice.subtitles).toEqual([])
