@@ -16,11 +16,23 @@ export interface PageFormatPlan {
   container?: 'mp4' | 'mkv' | 'm4a' | 'webm'
 }
 
-/** The existing FFmpeg path writes non-MP4 pairs into Matroska. */
+/** Copy compatible tracks without transcoding. Mixed pairs use Matroska. */
 export function containerForFormats(
   videoExt: string | undefined,
-  audioExt: string | undefined
-): 'mp4' | 'mkv' {
+  audioExt: string | undefined,
+  videoCodec?: string,
+  audioCodec?: string
+): 'mp4' | 'mkv' | 'webm' {
+  // Some extractors omit codec names. Reject explicit conflicts even
+  // when both streams advertise WebM.
+  if (
+    videoExt?.toLowerCase() === 'webm' &&
+    audioExt?.toLowerCase() === 'webm' &&
+    (!videoCodec || /^(vp0?[89]|av1|av01)(\.|$)/i.test(videoCodec)) &&
+    (!audioCodec || /^(opus|vorbis)$/i.test(audioCodec))
+  )
+    return 'webm'
+
   const mp4Family = new Set(['mp4', 'm4v', 'm4a'])
   const videoOk = !videoExt || mp4Family.has(videoExt.toLowerCase())
   const audioOk = !audioExt || mp4Family.has(audioExt.toLowerCase())
@@ -248,7 +260,8 @@ function itemPlans(
       )
       const compatible = (a: PageStream) =>
         stream.ext === 'webm'
-          ? a.ext === 'webm'
+          ? containerForFormats(stream.ext, a.ext, stream.vcodec, a.acodec) ===
+            'webm'
           : a.ext === 'm4a' || a.ext === 'mp4'
       other =
         preferred.find(
@@ -260,12 +273,18 @@ function itemPlans(
     }
     const tracks = other ? [stream, other] : [stream]
     const segmented = tracks.some((track) => track.delivery !== 'direct')
+    const output = containerForFormats(
+      stream.ext,
+      other?.ext,
+      stream.vcodec,
+      other?.acodec
+    )
     const container = segmented
       ? audioOnly
         ? stream.ext === 'webm' || stream.ext === 'opus'
           ? 'webm'
           : 'm4a'
-        : containerForFormats(stream.ext, other?.ext)
+        : output
       : undefined
     const key = scope
       .copy()
@@ -279,9 +298,7 @@ function itemPlans(
         key,
         ...(other || segmented ? { requiresFfmpeg: true as const } : {}),
         kind: audioOnly ? 'audio' : 'video',
-        ext:
-          container ??
-          (other ? containerForFormats(stream.ext, other.ext) : stream.ext),
+        ext: container ?? (other ? output : stream.ext),
         ...(audioOnly
           ? {}
           : {

@@ -176,7 +176,12 @@ export function mapYtdlpInfo(
         audioUrl: audio.url,
         videoBytes: safeSize(video.filesize),
         audioBytes: safeSize(audio.filesize),
-        container: containerForFormats(video.ext, audio.ext),
+        container: containerForFormats(
+          video.ext,
+          audio.ext,
+          video.vcodec,
+          audio.acodec
+        ),
         headers: headerSet(video.http_headers, audio.http_headers, headers),
         ...(info.title ? { title: info.title } : {}),
         ...(typeof info.duration === 'number'
@@ -312,7 +317,7 @@ function chunkedResolution(
   durationSec: number | undefined,
   streams: (PageStream | undefined)[],
   title?: string,
-  container?: 'mp4' | 'mkv'
+  container?: MuxResolution['container']
 ): SegmentedResolution | undefined {
   const [primary, secondary] = streams
   if (!prepare || !primary || !title || (streams.length > 1 && !secondary))
@@ -399,17 +404,25 @@ export async function resolveWithYtdlp(
         return { status: 'resolved', resolution }
       }
       const [primary, audio] = plan.streams
+      const container = audio
+        ? containerForFormats(
+            primary.ext,
+            audio.ext,
+            primary.vcodec,
+            audio.acodec
+          )
+        : undefined
       const chunked = chunkedResolution(
         prepare,
         duration,
         plan.streams,
         selected,
-        audio ? containerForFormats(primary.ext, audio.ext) : undefined
+        container
       )
       if (chunked) return { status: 'resolved', resolution: chunked }
       // The selected pair is already ordered and validated by pageFormatPlans.
       // Generic extractors can omit the codec names even on separate tracks.
-      if (audio) {
+      if (audio && container) {
         return {
           status: 'resolved',
           resolution: {
@@ -418,7 +431,7 @@ export async function resolveWithYtdlp(
             audioUrl: audio.url,
             title: selected,
             durationSec: duration,
-            container: containerForFormats(primary.ext, audio.ext),
+            container,
             headers: primary.http_headers,
           },
         }

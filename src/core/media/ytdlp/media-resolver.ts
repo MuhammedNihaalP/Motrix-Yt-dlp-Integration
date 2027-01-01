@@ -26,7 +26,7 @@ export interface MuxResolution {
   audioUrl: string
   videoBytes?: number
   audioBytes?: number
-  container: 'mp4' | 'mkv'
+  container: 'mp4' | 'mkv' | 'webm'
   headers?: Record<string, string>
   title?: string
   durationSec?: number

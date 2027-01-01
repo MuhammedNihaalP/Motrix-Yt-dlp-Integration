@@ -39,7 +39,7 @@ describe.skipIf(!liveEnabled || !location?.available)(
         expect(result.videoUrl).toMatch(/^https:\/\//)
         expect(result.audioUrl).toMatch(/^https:\/\//)
       }
-      expect(result.container).toMatch(/^(mp4|mkv)$/)
+      expect(result.container).toMatch(/^(mp4|mkv|webm)$/)
       expect(outcome.resolution.title).toBe('Me at the zoo')
     })
 

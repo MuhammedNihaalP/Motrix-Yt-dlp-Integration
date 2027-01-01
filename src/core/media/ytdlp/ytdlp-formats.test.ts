@@ -391,7 +391,7 @@ describe('exact page format selection', () => {
       {
         kind: 'video',
         height: 1080,
-        ext: 'mkv',
+        ext: 'webm',
         videoCodec: 'vp9',
         audioCodec: 'opus',
         size: 1600,

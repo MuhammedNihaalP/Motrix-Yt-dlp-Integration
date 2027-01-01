@@ -76,8 +76,13 @@ describe('containerForFormats', () => {
     expect(containerForFormats('mp4', 'm4a')).toBe('mp4')
   })
 
-  it('picks mkv when either stream is webm', () => {
-    expect(containerForFormats('webm', 'webm')).toBe('mkv')
+  it('keeps compatible WebM pairs and falls back for conflicting codecs', () => {
+    expect(containerForFormats('webm', 'webm')).toBe('webm')
+    expect(containerForFormats('webm', 'webm', 'vp09.00', 'opus')).toBe('webm')
+    expect(containerForFormats('webm', 'webm', 'av01.0', 'vorbis')).toBe('webm')
+    expect(containerForFormats('webm', 'webm', 'vp9', 'aac')).toBe('mkv')
+    expect(containerForFormats('webm', 'webm', 'avc1', 'opus')).toBe('mkv')
+    expect(containerForFormats('webm', 'm4a')).toBe('mkv')
     expect(containerForFormats('mp4', 'webm')).toBe('mkv')
   })
 
@@ -100,6 +105,34 @@ describe('renewable YouTube downloads', () => {
   }
   const info = { title: 'Media', id: 'Fixture', formats: [format] }
   const key = pageFormatPlans(info, url, false)[0].format.key
+  it('keeps the WebM container when both selected tracks use YouTube chunks', async () => {
+    const video = {
+      ...format,
+      format_id: '248',
+      url: format.url.replace('itag=251', 'itag=248'),
+      height: 1080,
+      vcodec: 'vp9',
+      acodec: 'none',
+    }
+    const pair = { ...info, formats: [video, format] }
+    const [plan] = pageFormatPlans(pair, url, true)
+    expect(plan.format).toMatchObject({ kind: 'video', ext: 'webm' })
+    const result = await resolveWithYtdlp(url, {
+      binaryPath: 'fixture',
+      selection: { key: plan.format.key, mux: true },
+      spawnImpl: spawnWith(fakeChild({ stdout: JSON.stringify(pair) })),
+    })
+    expect(result).toMatchObject({
+      status: 'resolved',
+      resolution: {
+        kind: 'segments',
+        container: 'webm',
+        video: { httpChunks: expect.anything() },
+        audio: { httpChunks: expect.anything() },
+      },
+    })
+  })
+
   it('renews only the exact format with the same proxy and limits parallel refreshes', async () => {
     const calls: string[][] = []
     const spawnImpl: SpawnLike = (binary, args, opts) => {
@@ -582,7 +615,7 @@ describe('createYtdlpMediaResolver', () => {
   })
 })
 
-it('keeps WebM source and HDR metadata separate from the merged output', () => {
+it('keeps WebM and HDR metadata through selection and resolution', async () => {
   const info = {
     id: 'm',
     title: 'Movie',
@@ -606,10 +639,21 @@ it('keeps WebM source and HDR metadata separate from the merged output', () => {
     ],
   }
   const plans = pageFormatPlans(info, 'https://example.org/watch', true)
-  expect(plans.find((p) => p.format.kind === 'video')?.format).toMatchObject({
+  const [plan] = plans
+  expect(plan.format).toMatchObject({
+    kind: 'video',
     sourceExt: 'webm',
     hdr: true,
-    ext: 'mkv',
+    ext: 'webm',
+  })
+  const result = await resolveWithYtdlp('https://example.org/watch', {
+    binaryPath: 'fixture',
+    selection: { key: plan.format.key, mux: true },
+    spawnImpl: spawnWith(fakeChild({ stdout: JSON.stringify(info) })),
+  })
+  expect(result).toMatchObject({
+    status: 'resolved',
+    resolution: { kind: 'mux', container: 'webm' },
   })
 })
 

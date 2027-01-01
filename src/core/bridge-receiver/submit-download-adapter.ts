@@ -80,7 +80,7 @@ export interface AdaptedMux {
   videoBytes?: number
   audioBytes?: number
   sanitizedHeaders: Record<string, string>
-  container: 'mp4' | 'mkv'
+  container: 'mp4' | 'mkv' | 'webm'
   /** BridgeSourceMeta for bridge-originated mux tasks; null for desktop
    *  Add-Task path (where no extension session context exists). */
   sourceMeta: SourceMeta
