@@ -25,8 +25,8 @@ import type { MediaFormat } from '@shared/schemas/media-format'
 import type { AppSettings } from '@shared/types/settings'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { type FormatView, formatRows, nextFormatView } from './format-views'
 import { useMediaPage } from './store'
-import { nextVideoView, videoRows } from './video-formats'
 
 function quality(row: MediaFormat) {
   if (row.kind === 'audio')
@@ -233,12 +233,10 @@ export function FormatList({
   const { t } = useTranslation()
   const kind = useMediaPage((s) => s.kind)
   const selected = useMediaPage((s) => s.selected)
-  const requested = useMediaPage((s) => s.videoView)
+  const views = useMediaPage((s) => s.views)
   const busy = useMediaPage((s) => s.submitting)
-  const videos = formats.filter((row) => row.kind === 'video')
-  const sources = new Set(videos.map((row) => row.sourceExt ?? row.ext))
   const [allowAll, setAllowAll] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState({ video: false, audio: false })
   useTransportMirror({
     events: [Events.SettingsChanged],
     refreshOnSettingsSave: true,
@@ -249,38 +247,54 @@ export function FormatList({
       } catch (error) {
         if (!stale()) {
           setAllowAll(false)
-          setExpanded(false)
+          setExpanded({ video: false, audio: false })
         }
         throw error
       }
       if (stale()) return
       const enabled = settings?.media?.showAllFormats === true
       setAllowAll(enabled)
-      if (!enabled) setExpanded(false)
+      if (!enabled) setExpanded({ video: false, audio: false })
     },
   })
-  const view =
-    allowAll && expanded
-      ? 'all'
-      : sources.has(requested)
-        ? requested
-        : 'recommended'
-  const shown = videoRows(videos, view, selected)
+  const sections = (
+    [
+      { id: 'video', label: t('mediaDownloads.video'), icon: VideoIcon },
+      { id: 'audio', label: t('mediaDownloads.audio'), icon: AudioIcon },
+    ] as const
+  )
+    .map((item) => {
+      const rows = formats.filter((row) => row.kind === item.id)
+      const sources = new Set(rows.map((row) => row.sourceExt ?? row.ext))
+      const requested = views[item.id]
+      const view: FormatView =
+        allowAll && expanded[item.id]
+          ? 'all'
+          : sources.has(requested)
+            ? requested
+            : 'recommended'
+      return { ...item, sources, view, rows: formatRows(rows, view, selected) }
+    })
+    .filter((item) => item.rows.length)
+  const current = sections.find((section) => section.id === kind) ?? sections[0]
+  if (!current) return null
+  const { id: activeTab, sources, view, rows: shown } = current
+  const primary = activeTab === 'audio' ? 'm4a' : 'mp4'
   const first = shown.find((row) =>
-    ['mp4', 'webm'].includes(row.sourceExt ?? row.ext)
+    [primary, 'webm'].includes(row.sourceExt ?? row.ext)
   )
   const active =
     view === 'recommended' ? (first?.sourceExt ?? first?.ext) : view
-  const next = nextVideoView(sources, active, allowAll)
+  const next = nextFormatView(activeTab, sources, active, allowAll)
   const label = t('mediaDownloads.nextFormat', {
     value:
       next === 'all'
         ? t('mediaDownloads.allFormats')
         : next === 'recommended'
           ? t('mediaPicker.quality')
-          : next === 'mp4'
-            ? 'MP4'
-            : 'WebM',
+          : next === 'webm'
+            ? 'WebM'
+            : next?.toUpperCase(),
   })
   const formatSwitch = next ? (
     <button
@@ -290,18 +304,18 @@ export function FormatList({
       disabled={busy}
       className="inline-flex shrink-0 items-center gap-1 rounded p-0.5 normal-case hover:bg-accent hover:text-foreground focus-visible:ring-1"
       onClick={() => {
-        setExpanded(next === 'all')
+        setExpanded({ ...expanded, [activeTab]: next === 'all' })
         if (next === 'all' || next === 'recommended') return
         const keep = new Set(
           formats
             .filter(
               (row) =>
-                row.kind === 'audio' || (row.sourceExt ?? row.ext) === next
+                row.kind !== activeTab || (row.sourceExt ?? row.ext) === next
             )
             .map((row) => row.key)
         )
         useMediaPage.setState({
-          videoView: next,
+          views: { ...views, [activeTab]: next },
           selected: selected.filter((key) => keep.has(key)),
         })
       }}
@@ -310,23 +324,6 @@ export function FormatList({
       {view === 'all' && <span>({t('mediaDownloads.allFormatsShort')})</span>}
     </button>
   ) : null
-  const sections = (
-    [
-      { id: 'video', label: t('mediaDownloads.video'), icon: VideoIcon },
-      { id: 'audio', label: t('mediaDownloads.audio'), icon: AudioIcon },
-    ] as const
-  )
-    .map((item) => ({
-      ...item,
-      rows:
-        item.id === 'video'
-          ? shown
-          : formats.filter((row) => row.kind === 'audio'),
-    }))
-    .filter((item) => (item.id === 'video' ? videos.length : item.rows.length))
-  const activeTab = sections.some((section) => section.id === kind)
-    ? kind
-    : sections[0]?.id
   return (
     <Tabs
       value={activeTab}
@@ -382,7 +379,7 @@ export function FormatList({
           <FormatRows
             kind={id}
             rows={rows}
-            formatSwitch={id === 'video' ? formatSwitch : null}
+            formatSwitch={id === activeTab ? formatSwitch : null}
           />
         </TabsContent>
       ))}

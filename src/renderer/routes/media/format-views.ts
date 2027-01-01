@@ -1,6 +1,20 @@
 import type { MediaFormat } from '@shared/schemas/media-format'
 
-export type VideoView = 'recommended' | 'mp4' | 'webm' | 'all'
+const containers = {
+  video: ['mp4', 'webm'],
+  audio: ['m4a', 'webm'],
+} as const
+
+type Kind = MediaFormat['kind']
+export type FormatView =
+  'recommended' | 'all' | (typeof containers)[Kind][number]
+
+function groupKey(row: MediaFormat) {
+  const entry = row.entry?.index ?? 0
+  if (row.kind === 'audio')
+    return `${entry}:${row.language?.toLowerCase() ?? ''}`
+  return row.height ? `${entry}:${row.height}` : row.key
+}
 
 function compatibility(row: MediaFormat) {
   const codec = row.videoCodec?.split('.')[0].toLowerCase()
@@ -10,6 +24,11 @@ function compatibility(row: MediaFormat) {
 }
 
 function compare(a: MediaFormat, b: MediaFormat) {
+  if (a.kind === 'audio')
+    return (
+      (b.bitrate ?? 0) - (a.bitrate ?? 0) ||
+      Number(!!a.requiresFfmpeg) - Number(!!b.requiresFfmpeg)
+    )
   return (
     Number(!!a.videoOnly) - Number(!!b.videoOnly) ||
     (b.fps ?? 0) - (a.fps ?? 0) ||
@@ -20,18 +39,16 @@ function compare(a: MediaFormat, b: MediaFormat) {
   )
 }
 
-export function videoRows(
+export function formatRows(
   rows: MediaFormat[],
-  view: VideoView,
+  view: FormatView,
   selected: string[]
 ) {
   if (view === 'all') return rows
   const best = new Map<string, MediaFormat>()
   for (const row of rows) {
     if (view !== 'recommended' && (row.sourceExt ?? row.ext) !== view) continue
-    const group = row.height
-      ? `${row.entry?.index ?? 0}:${row.height}`
-      : row.key
+    const group = groupKey(row)
     const current = best.get(group)
     if (!current || compare(row, current) < 0) best.set(group, row)
   }
@@ -43,17 +60,16 @@ export function videoRows(
   return rows.filter((row) => visible.has(row.key))
 }
 
-export function nextVideoView(
+export function nextFormatView(
+  kind: Kind,
   sources: Set<string>,
   active: string | undefined,
   allowAll: boolean
-): VideoView | undefined {
-  const cycle: VideoView[] = []
-  if (sources.has('mp4')) cycle.push('mp4')
-  if (sources.has('webm')) cycle.push('webm')
-  if (!cycle.length) cycle.push('recommended')
+): FormatView | undefined {
+  const cycle: FormatView[] = containers[kind].filter((ext) => sources.has(ext))
+  if (!cycle.length && kind === 'audio') cycle.push('recommended')
+  if (!cycle.length || (cycle.length === 1 && !allowAll)) return
   if (allowAll) cycle.push('all')
-  if (cycle.length < 2) return
-  const index = cycle.findIndex((view) => view === active)
+  const index = cycle.findIndex((view) => view === (active ?? 'recommended'))
   return cycle[(index + 1) % cycle.length]
 }

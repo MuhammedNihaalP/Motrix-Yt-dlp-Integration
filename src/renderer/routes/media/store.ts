@@ -15,7 +15,7 @@ import {
 } from '@shared/schemas/media-selection'
 import { v7 as uuidv7 } from 'uuid'
 import { create } from 'zustand'
-import type { VideoView } from './video-formats'
+import type { FormatView } from './format-views'
 
 interface MediaState {
   input: string
@@ -26,7 +26,7 @@ interface MediaState {
   url?: string
   catalog?: MediaCatalog
   loadingCover: boolean
-  videoView: Exclude<VideoView, 'all'>
+  views: Record<'video' | 'audio', Exclude<FormatView, 'all'>>
   kind: 'video' | 'audio'
   selected: string[]
   subtitles: string[]
@@ -44,7 +44,7 @@ function initial(input = ''): MediaState {
   return {
     input,
     kind: 'video',
-    videoView: 'recommended',
+    views: { video: 'recommended', audio: 'recommended' },
     selected: [],
     subtitles: [],
     loadingCover: false,
@@ -142,7 +142,7 @@ export async function inspectMedia() {
         : []
     useMediaPage.setState({
       catalog,
-      videoView: 'recommended',
+      views: { video: 'recommended', audio: 'recommended' },
       selected: match ? [match.key] : [],
       subtitles,
       reselect:

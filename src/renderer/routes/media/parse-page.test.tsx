@@ -656,6 +656,43 @@ it('groups by height and preserves exact selections across source filters', asyn
   ).toEqual([webm.key])
 })
 
+it('groups audio by language and switches formats independently of video', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  const original = invoke.getMockImplementation()!
+  invoke.mockImplementation(async (key, ...args) =>
+    key === Queries.GetSettings
+      ? { media: { showAllFormats: true, ytdlpEnabled: true } }
+      : original(key, ...args)
+  )
+  const webm = { ...audio, key: 'c'.repeat(64), ext: 'webm', bitrate: 120 }
+  const french = { ...audio, key: 'd'.repeat(64), language: 'fr', bitrate: 96 }
+  invoke.mockResolvedValueOnce({
+    ...catalog,
+    formats: [video, audio, webm, french],
+  })
+  await inspect()
+  fireEvent.click(await screen.findByText('720p'))
+  fireEvent.click(screen.getByRole('tab', { name: /Audio/ }))
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+  expect(screen.queryByText('120 kbps')).toBeNull()
+  const next = (name: string) =>
+    fireEvent.click(screen.getByRole('button', { name: `Next: ${name}` }))
+  await screen.findByRole('button', { name: 'Next: WebM' })
+  next('WebM')
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  fireEvent.click(screen.getByText('120 kbps'))
+  next('All formats')
+  expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+  expect(useMediaPage.getState().selected).toEqual([video.key, webm.key])
+  fireEvent.click(screen.getByRole('tab', { name: /Video/ }))
+  expect(screen.queryByText('(All)')).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: /Audio/ }))
+  next('M4A')
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+  expect(useMediaPage.getState().selected).toEqual([video.key])
+})
+
 it('hides advanced controls by default and filters unavailable resolutions', async () => {
   mount()
   await screen.findByRole('textbox', { name: 'Page URL' })
