@@ -386,7 +386,7 @@ describe('exact page format selection', () => {
         videoCodec: 'h264',
         audioCodec: 'aac',
         size: 1300,
-        approximate: true,
+        approximate: false,
       },
       {
         kind: 'video',
@@ -394,8 +394,6 @@ describe('exact page format selection', () => {
         ext: 'webm',
         videoCodec: 'vp9',
         audioCodec: 'opus',
-        size: 1600,
-        approximate: true,
       },
       {
         kind: 'video',
@@ -404,9 +402,11 @@ describe('exact page format selection', () => {
         size: 1000,
         approximate: false,
       },
-      { kind: 'audio', audioCodec: 'opus', bitrate: 160, approximate: true },
+      { kind: 'audio', audioCodec: 'opus', bitrate: 160 },
       { kind: 'audio', ext: 'm4a', bitrate: 128, language: 'en', size: 300 },
     ])
+    expect(rows[1].size).toBeUndefined()
+    expect(rows[3].size).toBeUndefined()
     expect(new Set(rows.map((row) => row.key)).size).toBe(5)
     expect(JSON.stringify(rows)).not.toMatch(
       /https:|expired|Referer|video-137|sound-140/
@@ -415,6 +415,133 @@ describe('exact page format selection', () => {
       rows[2],
       rows[4],
     ])
+  })
+
+  it('marks direct HTTPS pairs even when merging needs FFmpeg and size is unknown', async () => {
+    const [direct] = await inspect([visual, { ...sound, filesize: undefined }])
+    expect(direct).toMatchObject({ directHttps: true, requiresFfmpeg: true })
+    expect(direct.size).toBeUndefined()
+    for (const track of [
+      { ...sound, protocol: 'm3u8_native' },
+      { ...sound, protocol: 'http', url: 'http://cdn.example/audio.m4a' },
+    ]) {
+      const [mixed] = await inspect([visual, track])
+      expect(mixed.audioCodec).toBe('aac')
+      expect(mixed.directHttps).toBeUndefined()
+    }
+  })
+
+  const directAudio = {
+    ...sound,
+    filesize: undefined,
+    filesize_approx: 600,
+    url: 'https://cdn.googlevideo.com/videoplayback?itag=140',
+  }
+
+  function verify(
+    formats: unknown[],
+    proxy?: string,
+    signal = new AbortController().signal
+  ) {
+    return inspectPage(
+      url,
+      {
+        binary: 'yt-dlp',
+        spawn: spawnResult({ ...info, formats }).spawn,
+        mux: true,
+        proxy,
+      },
+      signal,
+      undefined,
+      true
+    )
+  }
+
+  it('waits for a single range check for shared audio and adds both exact input sizes', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-0/320', 'Content-Length': '1' },
+      })
+    )
+    try {
+      const { formats } = await verify([visual, directAudio])
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(request).toHaveBeenCalledWith(
+        new URL(directAudio.url),
+        expect.objectContaining({
+          headers: expect.objectContaining({ Range: 'bytes=0-0' }),
+        })
+      )
+      expect(formats?.map((row) => row.size)).toEqual([1320, 320])
+    } finally {
+      request.mockRestore()
+    }
+  })
+
+  it('rejects partial totals, estimated sizes and invalid range responses', async () => {
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(null, { status: 206, headers: { 'Content-Length': '1' } })
+      )
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 403,
+          headers: { 'Content-Length': '350' },
+        })
+      )
+      .mockRejectedValueOnce(new Error('offline'))
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { formats } = await verify([visual, directAudio])
+        expect(formats?.map((row) => row.size)).toEqual([undefined, undefined])
+      }
+      const unknown = await inspect([
+        { ...full, filesize: undefined, abr: 128 },
+      ])
+      expect(unknown[0].size).toBeUndefined()
+    } finally {
+      request.mockRestore()
+    }
+  })
+
+  it('skips proxy and automatic checks and restricts redirects to the YouTube CDN', async () => {
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.redirect('https://other.example/video'))
+    try {
+      await inspect([directAudio])
+      await verify([directAudio], 'http://proxy.example')
+      await verify([opus])
+      expect(request).not.toHaveBeenCalled()
+      const { formats } = await verify([directAudio])
+      expect(formats?.[0].size).toBeUndefined()
+      expect(request).toHaveBeenCalledTimes(1)
+    } finally {
+      request.mockRestore()
+    }
+  })
+
+  it('accepts a complete response length and propagates preview cancellation', async () => {
+    const controller = new AbortController()
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(null, { headers: { 'Content-Length': '420' } })
+      )
+      .mockImplementationOnce(async () => {
+        controller.abort()
+        throw controller.signal.reason
+      })
+    try {
+      expect((await verify([directAudio])).formats?.[0].size).toBe(420)
+      await expect(
+        verify([directAudio], undefined, controller.signal)
+      ).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      request.mockRestore()
+    }
   })
 
   it('re-extracts transient URLs, bypasses site plugins and binds the exact audio/video pair', async () => {

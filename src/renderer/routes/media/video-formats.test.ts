@@ -61,3 +61,26 @@ it('adds All after WebM and wraps to MP4', () => {
   expect(nextFormatView('video', sources, 'all', true)).toBe('mp4')
   expect(nextFormatView('video', sources, 'webm', false)).toBe('mp4')
 })
+
+it.each(['mp4', 'recommended'] as const)(
+  'prefers direct HTTPS MP4 after fps and HDR in %s without ranking by size',
+  (view) => {
+    const direct = {
+      ...base,
+      directHttps: true as const,
+      requiresFfmpeg: true as const,
+    }
+    const hls = { ...base, key: 'b', bitrate: 5252, size: 5000 }
+    const av1 = { ...direct, videoCodec: 'av01' }
+    const vp9 = { ...hls, videoCodec: 'vp09' }
+    expect(formatRows([hls, direct], view, [])).toEqual([direct])
+    expect(formatRows([av1, vp9], view, [])).toEqual([av1])
+    for (const better of [
+      { ...hls, fps: 60 },
+      { ...hls, hdr: true as const },
+    ])
+      expect(formatRows([direct, better], view, [])).toEqual([better])
+    expect(formatRows([hls, direct], view, ['b'])).toEqual([hls, direct])
+    expect(formatRows([hls, direct], 'all', [])).toEqual([hls, direct])
+  }
+)

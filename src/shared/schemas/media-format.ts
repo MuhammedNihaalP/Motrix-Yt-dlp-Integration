@@ -19,6 +19,7 @@ export const mediaFormatSchema = z.strictObject({
   videoOnly: z.literal(true).optional(),
   ext: z.string().regex(/^[a-z0-9]{1,16}$/),
   sourceExt: z.enum(['mp4', 'webm']).optional(),
+  directHttps: z.literal(true).optional(),
   hdr: z.literal(true).optional(),
   height: z.int().positive().max(16384).optional(),
   fps: z.number().positive().max(1000).optional(),

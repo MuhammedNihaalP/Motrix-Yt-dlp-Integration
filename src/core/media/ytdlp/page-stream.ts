@@ -113,7 +113,6 @@ const streamSchema = z.object({
     })
     .optional()
     .catch(undefined),
-  filesize_approx: fields.size.catch(undefined),
   http_headers: z
     .record(
       z

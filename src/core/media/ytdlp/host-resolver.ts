@@ -93,7 +93,8 @@ export interface ShellYtdlpResolver {
     url: string,
     proxy: string | undefined,
     signal: AbortSignal,
-    onCover?: (url: string, proxy?: string) => void
+    onCover?: (url: string, proxy?: string) => void,
+    verifySizes?: boolean
   ): Promise<MediaCatalog>
   subtitles(
     url: string,
@@ -247,8 +248,14 @@ export function createShellYtdlpResolver(
   }
   const resolve = createYtdlpMediaResolver(resolverDeps)
   return {
-    inspect: async (url, proxy, signal, onCover) =>
-      inspectPage(url, await pageTool(proxy, signal), signal, onCover),
+    inspect: async (url, proxy, signal, onCover, verifySizes) =>
+      inspectPage(
+        url,
+        await pageTool(proxy, signal),
+        signal,
+        onCover,
+        verifySizes
+      ),
     subtitles: async (url, proxy, file, tracks, signal, publish) =>
       writePageSubtitles(
         url,

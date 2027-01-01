@@ -1,5 +1,6 @@
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { isYouTubeUrl } from '@shared/lib/media-url'
 import {
   type MediaCatalog,
   type MediaInspectionFailure,
@@ -7,6 +8,7 @@ import {
 } from '@shared/schemas/media-selection'
 import type { PublishSubtitle } from '../subtitle-files'
 import { type PageFormatPlan, pageFormatPlans } from './page-formats'
+import { populateTransferSizes } from './page-sizes'
 import { emptyFormatReason } from './page-stream'
 import type { QuickJsPaths } from './quickjs-session'
 import { safeYtdlpArgs, spawnResolve } from './ytdlp-execution'
@@ -189,7 +191,8 @@ export async function inspectPage(
   url: string,
   tool: PageTool,
   signal: AbortSignal,
-  onCover?: (url: string, proxy?: string) => void
+  onCover?: (url: string, proxy?: string) => void,
+  verifySizes = false
 ) {
   // Both page entry points inspect the same public catalog. A saved selector
   // influences only the default. Its failure must not hide manual alternatives.
@@ -269,6 +272,11 @@ export async function inspectPage(
       )[0]?.url ?? info.thumbnail
     if (typeof cover === 'string') onCover(cover, tool.proxy)
   }
+  await populateTransferSizes(
+    plans,
+    verifySizes && !tool.proxy && isYouTubeUrl(url),
+    signal
+  )
   const blockedVideo =
     withFfmpeg.some((p) => p.format.kind === 'video') && !selector
   return pageCatalog(

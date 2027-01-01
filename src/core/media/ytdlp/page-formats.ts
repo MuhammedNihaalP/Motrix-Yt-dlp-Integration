@@ -65,22 +65,6 @@ function sameHeaders(
   )
 }
 
-function transferSize(streams: PageStream[], duration: number | undefined) {
-  let size = 0
-  let approximate = streams.length > 1
-  for (const stream of streams) {
-    const rate = stream.tbr ?? stream.abr
-    const bytes =
-      stream.filesize ??
-      stream.filesize_approx ??
-      (duration && rate ? Math.round(duration * rate * 125) : undefined)
-    if (!bytes) return {}
-    size += bytes
-    if (!stream.filesize) approximate = true
-  }
-  return Number.isSafeInteger(size) ? { size, approximate } : {}
-}
-
 /**
  * Inspect and submit use the same deterministic plans. The key identifies the
  * page and the exact tracks, never the expiring URLs or a yt-dlp selector.
@@ -183,7 +167,7 @@ function itemPlans(
     (info._type && info._type !== 'video')
   )
     return []
-  const { id, extractor_key, duration } = info
+  const { id, extractor_key } = info
   const formats = streamCandidates(info, raw)
   // Only an explicitly silent source may be offered without a companion.
   // A missing tool or an unusable audio rendition must never produce silent video.
@@ -310,6 +294,10 @@ function itemPlans(
               )
                 ? { hdr: true as const }
                 : {}),
+              ...(!segmented &&
+              tracks.every((track) => track.url.startsWith('https:'))
+                ? { directHttps: true as const }
+                : {}),
               height: stream.height,
               fps: stream.fps,
               videoCodec: stream.vcodec,
@@ -321,7 +309,6 @@ function itemPlans(
         bitrate: audioOnly
           ? (stream.abr ?? stream.tbr)
           : (stream.vbr ?? (videoOnly ? stream.tbr : undefined)),
-        ...transferSize(tracks, duration),
       },
     })
   }

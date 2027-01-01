@@ -23,6 +23,10 @@ function compatibility(row: MediaFormat) {
   return codec ? 1 : 0
 }
 
+function directMp4(row: MediaFormat) {
+  return row.directHttps && (row.sourceExt ?? row.ext) === 'mp4' ? 1 : 0
+}
+
 function compare(a: MediaFormat, b: MediaFormat) {
   if (a.kind === 'audio')
     return (
@@ -33,6 +37,7 @@ function compare(a: MediaFormat, b: MediaFormat) {
     Number(!!a.videoOnly) - Number(!!b.videoOnly) ||
     (b.fps ?? 0) - (a.fps ?? 0) ||
     Number(!!b.hdr) - Number(!!a.hdr) ||
+    directMp4(b) - directMp4(a) ||
     compatibility(b) - compatibility(a) ||
     (b.bitrate ?? 0) - (a.bitrate ?? 0) ||
     Number(!!a.requiresFfmpeg) - Number(!!b.requiresFfmpeg)
