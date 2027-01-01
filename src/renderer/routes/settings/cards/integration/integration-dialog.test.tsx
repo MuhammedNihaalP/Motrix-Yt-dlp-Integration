@@ -158,6 +158,63 @@ describe('IntegrationDialog scaffold', () => {
     expect(transport.invoke).not.toHaveBeenCalledWith(Queries.GetYtdlpDetection)
   })
 
+  it.each([
+    ['ytdlpEnabled', 'settings.integration.media.ytdlp.title'],
+    ['showAllFormats', 'mediaDownloads.showAllFormats'],
+  ] as const)(
+    'restores %s after saving off and reopening Media tools',
+    async (key, label) => {
+      transport.platform = 'win32'
+      const user = userEvent.setup()
+      const original = vi.mocked(transport.invoke).getMockImplementation()!
+      const media = {
+        ...DEFAULT_MEDIA_SETTINGS,
+        ytdlpEnabled: true,
+        showAllFormats: true,
+      }
+      vi.mocked(transport.invoke).mockImplementation(
+        async (channel, ...args) => {
+          if (channel === Queries.GetSettings)
+            return { app: DEFAULT_APP_SETTINGS, media: { ...media } }
+          if (channel === Commands.UpdateSettings)
+            Object.assign(media, (args[0] as { media: object }).media)
+          return original(channel, ...args)
+        }
+      )
+      try {
+        const close = vi.fn()
+        const tools = (open: boolean) => (
+          <IntegrationDialog
+            open={open}
+            focusMedia
+            onClose={close}
+            labelKey="settings.cards.integration.title"
+            descKey="settings.cards.integration.desc"
+          />
+        )
+        const dialog = render(tools(true))
+        for (const value of [false, true]) {
+          close.mockClear()
+          dialog.rerender(tools(true))
+          const toggle = await screen.findByRole('switch', {
+            name: i18n.t(label),
+          })
+          await waitFor(() =>
+            expect(toggle).toHaveAttribute('aria-checked', String(!value))
+          )
+          await user.click(toggle)
+          await user.click(
+            screen.getByRole('button', { name: i18n.t('common.save') })
+          )
+          await waitFor(() => expect(close).toHaveBeenCalled())
+          expect(media[key]).toBe(value)
+          dialog.rerender(tools(false))
+        }
+      } finally {
+        vi.mocked(transport.invoke).mockImplementation(original)
+      }
+    }
+  )
   it.each([true, false])(
     'saves All formats when it is the only change (initial %s)',
     async (initial) => {

@@ -125,7 +125,13 @@ function PairingNotice({
   )
 }
 
-export function IntegrationDialog({
+export function IntegrationDialog(props: SettingsCardDialogProps) {
+  // AppLayout retains Settings behind other routes. Reopen with a fresh
+  // settings snapshot so reversing the last edit is still a dirty change.
+  return props.open ? <IntegrationDialogForm {...props} /> : null
+}
+
+function IntegrationDialogForm({
   open,
   onClose,
   labelKey,
