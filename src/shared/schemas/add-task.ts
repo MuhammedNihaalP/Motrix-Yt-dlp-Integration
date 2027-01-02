@@ -14,17 +14,20 @@ import {
   mediaFormatSchema,
 } from './media-format'
 
-export const mediaBatchSchema = z.strictObject({
-  draftId: z.uuid(),
-  previewId: z.uuid(),
-  title: z.string().max(500),
-  formats: z
-    .array(mediaFormatSchema)
-    .min(1)
-    .max(MAX_MEDIA_FORMATS)
-    .refine((rows) => new Set(rows.map((row) => row.key)).size === rows.length),
-  subtitles: z.array(z.string().max(60)).max(1000),
-})
+export const mediaBatchSchema = z
+  .strictObject({
+    draftId: z.uuid(),
+    previewId: z.uuid(),
+    title: z.string().max(500),
+    formats: z
+      .array(mediaFormatSchema)
+      .max(MAX_MEDIA_FORMATS)
+      .refine(
+        (rows) => new Set(rows.map((row) => row.key)).size === rows.length
+      ),
+    subtitles: z.array(z.string().max(60)).max(1000),
+  })
+  .refine((batch) => batch.formats.length > 0 || batch.subtitles.length > 0)
 export type MediaBatch = z.infer<typeof mediaBatchSchema>
 
 const torrentFileSchema = z.object({

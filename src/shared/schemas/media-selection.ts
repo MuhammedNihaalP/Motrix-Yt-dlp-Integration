@@ -88,6 +88,7 @@ export const mediaPreviewActionSchema = z.discriminatedUnion('action', [
 ])
 export const mediaSubmissionOptionSchema = z.object({
   previewId: z.uuid().optional(),
+  subtitleOnly: z.literal(true).optional(),
   choice: mediaChoiceSchema,
   mode: z.enum(['download', 'later', 'wait']),
 })

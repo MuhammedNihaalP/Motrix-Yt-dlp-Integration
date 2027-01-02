@@ -22,6 +22,7 @@ import {
 } from '@shared/types/task'
 import { z } from 'zod'
 import type { SelectionEntry } from './media-selection-queue'
+import { subtitleFilename } from './subtitle-download'
 import { matchesSubtitleFile, publishSubtitleFile } from './subtitle-files'
 
 /** A normal task graph and its private draft commit together. Renderer task
@@ -150,7 +151,8 @@ export class MediaSelectionRecords {
     taskId: string,
     source: string,
     target: string,
-    bytes: Buffer
+    bytes: Buffer,
+    standalone = false
   ) {
     const prior = this.tasks.getById(taskId)
     if (
@@ -186,7 +188,7 @@ export class MediaSelectionRecords {
       instances: prior.instances.map((instance) => ({
         ...instance,
         ...progress,
-        payload: {},
+        payload: standalone ? { createRequestId: taskId } : {},
       })),
     }
     applyCompletedTaskAfterRename(completed, target, now)
@@ -287,10 +289,11 @@ export class MediaSelectionRecords {
     if (!existing && entry.taskId) return false
     if (owned && !entry.taskId && !this.has(entry.id)) return false
     const now = Date.now()
-    const title =
-      (entry.request.type === 'http' && entry.request.filename?.trim()) ||
-      entry.catalog?.title ||
-      new URL(entry.url).hostname
+    const title = entry.caption
+      ? subtitleFilename(entry.caption.videoName, entry.caption.track)
+      : (entry.request.type === 'http' && entry.request.filename?.trim()) ||
+        entry.catalog?.title ||
+        new URL(entry.url).hostname
     const status =
       phase === 'subtitles'
         ? TaskStatus.Downloading

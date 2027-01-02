@@ -240,6 +240,113 @@ it('keeps choices across navigation and hands off exact formats for confirmation
     )
   ).toHaveLength(1)
 })
+it.each([false, true])(
+  'allows a subtitle-only download (confirmation %s)',
+  async (confirm) => {
+    const subtitles = [
+      {
+        key: 'manual:en',
+        language: 'en',
+        name: 'English',
+        automatic: false,
+        ext: 'vtt',
+      },
+      {
+        key: 'manual:fr',
+        language: 'fr',
+        name: 'French',
+        automatic: false,
+        ext: 'vtt',
+      },
+    ]
+    const original = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (key, ...args) => {
+      if (
+        key === Commands.MediaPreview &&
+        (args[0] as { action: string }).action === 'inspect'
+      )
+        return { ...catalog, subtitles }
+      return original(key, ...args)
+    })
+    const view = mount()
+    await inspect()
+    await screen.findByText('720p')
+    expect(screen.getByRole('button', { name: 'Download now' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download to…' })).toBeDisabled()
+    fireEvent.click(screen.getByTestId('media-subtitle-select'))
+    fireEvent.click(await screen.findByRole('option', { name: /English/ }))
+    expect(screen.getByRole('button', { name: 'Download now' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Download to…' })).toBeEnabled()
+    fireEvent.click(await screen.findByRole('option', { name: /French/ }))
+    fireEvent.keyDown(screen.getByLabelText('Find a language'), {
+      key: 'Escape',
+    })
+    expect(screen.getByText('Selected: 2')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Download now' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Download to…' })).toBeEnabled()
+    expect(useMediaPage.getState().selected).toEqual([])
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: confirm ? 'Download to…' : 'Download now',
+      })
+    )
+    if (confirm) {
+      await waitFor(() => expect(openAddTaskDialog).toHaveBeenCalledOnce())
+      const prefill = addTaskPrefillSchema.parse(
+        vi.mocked(openAddTaskDialog).mock.calls[0][0]
+      )
+      expect(prefill).toMatchObject({
+        tab: 'links',
+        mediaBatch: { formats: [], subtitles: ['manual:en', 'manual:fr'] },
+      })
+      expect(submit).not.toHaveBeenCalled()
+      view.unmount()
+      const done = vi.fn()
+      render(
+        <PlatformServicesProvider services={services}>
+          <AddTaskForm
+            defaultValues={prefill}
+            onCancel={vi.fn()}
+            onSubmitSuccess={done}
+          />
+        </PlatformServicesProvider>
+      )
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
+      )
+      fireEvent.change(screen.getByLabelText('Filename'), {
+        target: { value: 'Holiday' },
+      })
+      services.pickSaveDir.mockResolvedValueOnce('/chosen')
+      const directory = screen.getByRole('button', {
+        name: /Change directory/i,
+      })
+      fireEvent.click(directory)
+      await waitFor(() => expect(directory).toHaveAttribute('title', '/chosen'))
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+      await waitFor(() => expect(done).toHaveBeenCalledOnce())
+    }
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce())
+    const body = submit.mock.calls[0][0]
+    expect(body.requests).toHaveLength(2)
+    expect(
+      new Set(body.requests.map((r: { requestId: string }) => r.requestId)).size
+    ).toBe(2)
+    for (const [index, request] of body.requests.entries()) {
+      expect(request.mediaFormatKey).toBeUndefined()
+      expect(request.filename).toBe(confirm ? 'Holiday' : undefined)
+      expect(request.saveDir).toBe(confirm ? '/chosen' : '/files')
+      expect(body.options[request.requestId]).toMatchObject({
+        subtitleOnly: true,
+        mode: 'download',
+        choice: { height: null, subtitles: [subtitles[index].key] },
+      })
+    }
+    expect(
+      invoke.mock.calls.filter(([key]) => key === Commands.CreateTask)
+    ).toHaveLength(0)
+  }
+)
 it('will not submit a stale result or join separate clipboard URLs', async () => {
   mount()
   const box = await inspect()

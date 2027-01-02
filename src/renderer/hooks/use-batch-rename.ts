@@ -31,7 +31,10 @@ export function useBatchRename(
   const files = valid.filter((line) => !line.url.startsWith('magnet:?'))
   const [preview, setPreview] = useState<Preview>()
   const rule = draft?.trim() ?? ''
-  const count = mediaBatch?.formats.length ?? files.length
+  // Standalone subtitles share an optional base name, with one suffix per language.
+  const count = mediaBatch
+    ? Math.max(1, mediaBatch.formats.length)
+    : files.length
   // Ignore edits to invalid lines, whitespace and magnets. Remaining files
   // must keep their original ordinals and request IDs after a partial retry.
   const fileKey = mediaBatch

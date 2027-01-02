@@ -241,11 +241,9 @@ function PageSource({ dragging }: { dragging: boolean }) {
 function MediaSummary({
   url,
   catalog,
-  hasVideo,
 }: {
   url: string
   catalog: MediaCatalog
-  hasVideo: boolean
 }) {
   const { loadingCover, subtitles, submitting } = useMediaPage()
   const site = new URL(url).hostname
@@ -280,7 +278,7 @@ function MediaSummary({
             ) : null}
           </div>
         </div>
-        {catalog.subtitles.length > 0 && hasVideo && (
+        {catalog.subtitles.length > 0 && (
           <div
             className="flex min-w-0 max-w-full items-center rounded-md bg-muted/60 px-1 py-0.5 @lg/media:max-w-[42%] @lg/media:py-1"
             inert={submitting}
@@ -314,7 +312,9 @@ function MediaActions({
     formats.length && formats.every((row) => row.size)
       ? formats.reduce((total, row) => total + (row.size ?? 0), 0)
       : 0
-  const disabled = !formats.length || submitting
+  const subtitleOnly = formats.length === 0 && subtitles.length > 0
+  const count = formats.length || subtitles.length
+  const disabled = count === 0 || submitting
   const send = async (confirm: boolean) => {
     if (
       !catalog ||
@@ -329,7 +329,10 @@ function MediaActions({
       previewId,
       title: catalog.title,
       formats,
-      subtitles: formats.some((row) => row.kind === 'video') ? subtitles : [],
+      subtitles:
+        subtitleOnly || formats.some((row) => row.kind === 'video')
+          ? subtitles
+          : [],
     }
     const replay = useMediaPage.getState().replay
     const prefill = {
@@ -369,10 +372,9 @@ function MediaActions({
       useMediaPage.setState({ selected: [], subtitles: [] })
       toast.add({
         type: 'success',
-        title: t(
-          formats.length > 1 ? 'task.add.batchCreated' : 'task.add.created',
-          { count: formats.length }
-        ),
+        title: t(count > 1 ? 'task.add.batchCreated' : 'task.add.created', {
+          count,
+        }),
         actionProps: {
           children: t('nav.downloads'),
           onClick: () => void navigate('/downloads/all'),
@@ -390,8 +392,8 @@ function MediaActions({
         aria-live="polite"
         className="max-w-[100cqw] shrink-0 text-xs text-muted-foreground tabular-nums"
       >
-        {formats.length
-          ? t('mediaDownloads.selected', { total: formats.length })
+        {count
+          ? t('mediaDownloads.selected', { total: count })
           : t('mediaDownloads.hint')}
         {size > 0 && (
           <span>
@@ -556,11 +558,7 @@ export function MediaParsePage() {
             )}
             {catalog && url && formats && (
               <>
-                <MediaSummary
-                  url={url}
-                  catalog={catalog}
-                  hasVideo={formats.some((row) => row.kind === 'video')}
-                />
+                <MediaSummary url={url} catalog={catalog} />
                 {formats.length > 0 ? (
                   <FormatList
                     layout={layout}
@@ -578,6 +576,10 @@ export function MediaParsePage() {
                   />
                 ) : ffmpeg.status === 'checking' ? (
                   <Spinner className="mx-auto" />
+                ) : catalog.subtitles.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MediaActions available={formats} handle={null} />
+                  </div>
                 ) : null}
               </>
             )}

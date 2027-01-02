@@ -218,6 +218,20 @@ export function LinksTabPanel({
             {mediaBatch.title}
           </p>
           <ul className="mt-1 max-h-32 overflow-y-auto text-muted-foreground">
+            {!mediaBatch.formats.length &&
+              mediaBatch.subtitles.map((key) => (
+                <li key={key} className="truncate">
+                  {[
+                    t('mediaPicker.subtitles'),
+                    key.split(':')[1] || key,
+                    t(
+                      key.startsWith('auto:')
+                        ? 'mediaPicker.automatic'
+                        : 'mediaPicker.manual'
+                    ),
+                  ].join(' · ')}
+                </li>
+              ))}
             {mediaBatch.formats.map((row) => (
               <li key={row.key} className="truncate">
                 {[

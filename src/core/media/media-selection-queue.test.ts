@@ -14,7 +14,10 @@ import { TaskStatus } from '@shared/types/task'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MediaSelectionQueue } from './media-selection-queue'
 import { MediaSelectionRecords } from './media-selection-records'
-import type { createSubtitleDownloader } from './subtitle-download'
+import {
+  type createSubtitleDownloader,
+  subtitleFilename,
+} from './subtitle-download'
 import type { ShellYtdlpResolver } from './ytdlp/host-resolver'
 
 const catalog = {
@@ -686,6 +689,181 @@ describe('host-owned media selection', () => {
     expect(f.deps.downloadSubtitle.mock.calls[2][3].key).toBe('manual:en')
     expect(f.deps.create).toHaveBeenCalledOnce()
     expect(await next.handle({ action: 'list' })).toEqual([])
+  })
+  it.each([true, false])(
+    'downloads only the selected subtitles (cached preview %s)',
+    async (cached) => {
+      const f = fixture(false),
+        q = f.start(),
+        previewId = randomUUID(),
+        url = 'https://youtu.be/test'
+      const other = {
+        ...catalog.subtitles[0],
+        key: 'manual:fr',
+        language: 'fr',
+        name: 'French',
+      }
+      f.deps.tool.inspect.mockResolvedValue({
+        ...catalog,
+        title: '../CON: movie',
+        subtitles: [...catalog.subtitles, other],
+      })
+      if (cached)
+        await q.preview({
+          action: 'inspect',
+          id: previewId,
+          url,
+          explicit: true,
+        })
+      const ids = [randomUUID(), randomUUID()]
+      const keys = ['manual:en', 'manual:fr']
+      const bytes = Buffer.from(
+        'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nCaption'
+      )
+      const stage = path.join(dir, 'caption.tmp')
+      await writeFile(stage, bytes)
+      f.deps.downloadSubtitle.mockImplementation(
+        async (_url, _proxy, video, track, _signal, publish, reserved) => {
+          expect(reserved).toBe(true)
+          expect(path.dirname(video)).toBe(dir)
+          const target = path.join(dir, subtitleFilename(video, track))
+          await publish(stage, target, bytes)
+        }
+      )
+      const request = {
+        action: 'prepare',
+        requests: ids.map((id) => ({
+          type: 'http',
+          requestId: id,
+          uris: [url],
+          saveDir: dir,
+          parseAsVideo: true,
+          filename: 'Chosen.name',
+        })),
+        options: Object.fromEntries(
+          ids.map((id, index) => [
+            id,
+            {
+              previewId,
+              mode: 'download',
+              subtitleOnly: true,
+              choice: { height: null, subtitles: [keys[index]] },
+            },
+          ])
+        ),
+      }
+      await q.handle(request)
+      await q.handle(request)
+      expect(f.tasks.getAll()).toHaveLength(2)
+      await vi.waitFor(() =>
+        expect(
+          f.tasks.getAll().every((t) => t.status === TaskStatus.Completed)
+        ).toBe(true)
+      )
+      for (const [i, id] of ids.entries()) {
+        const target = path.join(
+          dir,
+          `Chosen.name.${keys[i].split(':')[1]}.vtt`
+        )
+        expect(await readFile(target)).toEqual(bytes)
+        expect(f.tasks.getById(id)).toMatchObject({
+          finalPath: target,
+          fileCount: 1,
+        })
+      }
+      await q.handle(request) // A lost response must not create a duplicate.
+      await vi.advanceTimersByTimeAsync(100)
+      expect(f.deps.create).not.toHaveBeenCalled()
+      expect(f.deps.downloadSubtitle).toHaveBeenCalledTimes(2)
+      expect(f.tasks.getAll()).toHaveLength(2)
+      expect(await q.handle({ action: 'list' })).toEqual([])
+      expect(f.deps.tool.inspect).toHaveBeenCalledTimes(cached ? 1 : 2)
+    }
+  )
+  it('rejects invalid standalone choices and retries a missing track without falling back to a video', async () => {
+    const f = fixture(),
+      q = f.start(),
+      id = randomUUID(),
+      url = 'https://youtu.be/test',
+      previewId = randomUUID()
+    await q.preview({ action: 'inspect', id: previewId, url, explicit: true })
+    const selection = (subtitles: string[], cached: boolean) => ({
+      action: 'prepare',
+      requests: [
+        {
+          type: 'http',
+          requestId: id,
+          uris: [url],
+          saveDir: dir,
+          parseAsVideo: true,
+        },
+      ],
+      options: {
+        [id]: {
+          ...(cached ? { previewId } : {}),
+          mode: 'download',
+          subtitleOnly: true,
+          choice: { height: null, subtitles },
+        },
+      },
+    })
+    await expect(q.handle(selection([], true))).rejects.toThrow(
+      'Invalid subtitle selection'
+    )
+    await expect(q.handle(selection(['manual:missing'], true))).rejects.toThrow(
+      'Selection no longer available'
+    )
+    expect(f.tasks.getAll()).toHaveLength(0)
+    await q.handle(selection(['manual:missing'], false))
+    await vi.advanceTimersByTimeAsync(50)
+    expect(await q.handle({ action: 'list' })).toMatchObject([
+      { id, phase: 'failed', reason: 'format' },
+    ])
+    await q.handle({ action: 'retry', ids: [id] })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(f.deps.create).not.toHaveBeenCalled()
+    expect(f.deps.downloadSubtitle).not.toHaveBeenCalled()
+    expect(await q.handle({ action: 'list' })).toMatchObject([
+      { id, phase: 'failed', reason: 'format' },
+    ])
+  })
+  it('sanitizes a standalone subtitle title and keeps the language suffix within the filename limit', async () => {
+    const f = fixture(),
+      q = f.start(),
+      id = randomUUID(),
+      url = 'https://youtu.be/test'
+    f.deps.tool.inspect.mockResolvedValue({
+      ...catalog,
+      title: `../CON:${'界'.repeat(500)}`,
+    })
+    await q.handle({
+      action: 'prepare',
+      requests: [
+        {
+          type: 'http',
+          requestId: id,
+          uris: [url],
+          saveDir: dir,
+          parseAsVideo: true,
+        },
+      ],
+      options: {
+        [id]: {
+          mode: 'download',
+          subtitleOnly: true,
+          choice: { height: null, subtitles: ['manual:en'] },
+        },
+      },
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(f.deps.downloadSubtitle).toHaveBeenCalledOnce()
+    const [, , video, track] = f.deps.downloadSubtitle.mock.calls[0]
+    expect(path.dirname(video)).toBe(dir)
+    const name = subtitleFilename(video, track)
+    expect(name).not.toMatch(/[<>:"/\\|?*]/)
+    expect(Buffer.byteLength(name)).toBeLessThan(255)
+    expect(name.endsWith('.en.vtt')).toBe(true)
+    expect(f.deps.create).not.toHaveBeenCalled()
   })
   it('discards one running caption without cancelling its video', async () => {
     const f = fixture(false, TaskStatus.Downloading),

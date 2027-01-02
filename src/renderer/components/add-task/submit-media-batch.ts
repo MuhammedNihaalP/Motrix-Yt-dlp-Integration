@@ -29,17 +29,27 @@ export async function submitMediaBatch(
     (names && names.length !== batch.formats.length)
   )
     throw new Error('Invalid media draft')
-  const requests = batch.formats.map((format, index) => ({
-    ...base,
-    parseAsVideo: true,
-    mediaFormatKey: format.key,
-    filename: batch.formats.length === 1 ? base.filename : names?.[index],
-  }))
   const subtitles = [...new Set(batch.subtitles)].sort()
+  const subtitleOnly = batch.formats.length === 0
+  if (subtitleOnly && !subtitles.length) throw new Error('Empty media draft')
+  const requests = subtitleOnly
+    ? subtitles.map(() => ({ ...base, parseAsVideo: true }))
+    : batch.formats.map((format, index) => ({
+        ...base,
+        parseAsVideo: true,
+        mediaFormatKey: format.key,
+        filename: batch.formats.length === 1 ? base.filename : names?.[index],
+      }))
   const tracks = (index: number) =>
-    batch.formats[index].kind === 'video' ? subtitles : []
+    subtitleOnly
+      ? [subtitles[index]]
+      : batch.formats[index].kind === 'video'
+        ? subtitles
+        : []
   const inputs = identifyCreateInputs(requests, pending.current, (index) =>
-    JSON.stringify(tracks(index))
+    JSON.stringify(
+      subtitleOnly ? { subtitleOnly, tracks: tracks(index) } : tracks(index)
+    )
   )
   pending.current = inputs
   rememberPendingCreates(inputs)
@@ -48,6 +58,7 @@ export async function submitMediaBatch(
     options[input.id] = {
       previewId: batch.previewId,
       mode: 'download',
+      ...(subtitleOnly ? { subtitleOnly: true } : {}),
       choice: {
         height: null,
         subtitles: tracks(index),

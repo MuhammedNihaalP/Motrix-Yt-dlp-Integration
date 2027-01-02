@@ -10,6 +10,7 @@ import {
 import path from 'node:path'
 import { SegmentDownloadError } from '@core/download/segment-downloader'
 import type { EventBus } from '@core/events/event-bus'
+import { sanitizeFinalizeFilename } from '@core/fs/finalize-path'
 import { getLogger } from '@core/logger'
 import { normalizeProxyUrl } from '@core/proxy/aria2-proxy-routing'
 import { SelectionTimer } from '@core/task/selection-timer'
@@ -60,6 +61,7 @@ const entrySchema = mediaWaitingItemSchema.extend({
   choice: mediaChoiceSchema.nullable(),
   taskId: z.string().nullable(),
   retryKey: mediaFormatKeySchema.optional(),
+  subtitleOnly: z.literal(true).optional(),
   caption: z
     .object({ videoName: z.string(), track: subtitleTrackSchema })
     .optional(),
@@ -108,6 +110,27 @@ function exactCatalog(catalog: MediaCatalog, key: string, choice: MediaChoice) {
     subtitles,
   }
 }
+function standaloneCaption(
+  catalog: MediaCatalog,
+  choice: MediaChoice | null,
+  filename?: string
+): Entry['caption'] {
+  const track = catalog.subtitles.find((t) => t.key === choice?.subtitles[0])
+  if (!track || choice?.subtitles.length !== 1) return
+  // Preserve room for a language suffix (up to 48 ASCII characters).
+  const title = (filename?.replace(/\.(?:vtt|srt)$/i, '') || catalog.title)
+    .toWellFormed()
+    .replace(/[\u202A-\u202E\u2066-\u2069]/gu, '')
+    .trim()
+  const safe = sanitizeFinalizeFilename(title)
+  let stem = ''
+  for (const character of safe) {
+    if (Buffer.byteLength(stem + character) > 180) break
+    stem += character
+  }
+  const videoName = `${sanitizeFinalizeFilename(stem)}.mp4`
+  return { videoName, track }
+}
 function subtitleFailure(error: unknown) {
   if (
     error instanceof SegmentDownloadError &&
@@ -132,10 +155,9 @@ function publicItem(entry: Entry, catalogId?: string): MediaWaitingItem {
     phase,
     reason,
     taskId,
-    title:
-      entry.caption && entry.request.type === 'http'
-        ? entry.request.filename
-        : catalog?.title,
+    title: entry.caption
+      ? subtitleFilename(entry.caption.videoName, entry.caption.track)
+      : catalog?.title,
     choice: id === catalogId ? entry.choice : undefined,
     catalog: id === catalogId ? catalog : null,
   }
@@ -555,6 +577,18 @@ export class MediaSelectionQueue {
       const current = this.entries.get(entry.id)
       if (current?.phase !== 'inspecting' || current.request !== entry.request)
         return
+      if (entry.subtitleOnly) {
+        const caption = standaloneCaption(catalog, current.choice, req.filename)
+        this.save({
+          ...current,
+          caption,
+          catalog: null,
+          deadline: null,
+          phase: caption ? 'subtitles' : 'failed',
+          reason: caption ? null : 'format',
+        })
+        return
+      }
       if (req.mediaFormatKey) {
         const selected =
           current.choice &&
@@ -727,7 +761,8 @@ export class MediaSelectionQueue {
               entry.id,
               source,
               target,
-              bytes
+              bytes,
+              entry.subtitleOnly
             )
           }),
         true
@@ -786,10 +821,25 @@ export class MediaSelectionQueue {
           directories.set(req.saveDir, saveDir)
         }
         const request = { ...req, requestId: id, saveDir }
+        const option = action.options?.[id]
+        const subtitleOnly = option?.subtitleOnly
+        if (
+          subtitleOnly &&
+          (req.mediaFormatKey ||
+            req.mediaHeight ||
+            option.mode !== 'download' ||
+            option.choice.formatKey ||
+            option.choice.height !== null ||
+            option.choice.subtitles.length !== 1)
+        )
+          throw new Error('Invalid subtitle selection')
         const prior = this.entries.get(id) ?? batch.get(id)
         if (prior) {
           if (
             prior.owner !== owner ||
+            prior.subtitleOnly !== subtitleOnly ||
+            (subtitleOnly &&
+              prior.choice?.subtitles[0] !== option.choice.subtitles[0]) ||
             JSON.stringify(prior.request) !== JSON.stringify(request)
           )
             throw new Error('Conflicting selection request')
@@ -797,7 +847,6 @@ export class MediaSelectionQueue {
         }
         if (this.entries.size + batch.size >= 1000)
           throw new Error('Too many pending media selections')
-        const option = action.options?.[id]
         if (
           req.mediaHeight ||
           (req.mediaFormatKey &&
@@ -814,7 +863,12 @@ export class MediaSelectionQueue {
         )
         const later = option?.mode === 'later'
         const download = option?.mode === 'download'
-        if (catalog && option && req.mediaFormatKey) {
+        let caption: Entry['caption']
+        if (subtitleOnly && catalog) {
+          caption = standaloneCaption(catalog, option.choice, request.filename)
+          if (!caption) throw new Error('Selection no longer available')
+          catalog = undefined
+        } else if (catalog && option && req.mediaFormatKey) {
           const selected = exactCatalog(
             catalog,
             req.mediaFormatKey,
@@ -840,8 +894,11 @@ export class MediaSelectionQueue {
             request,
             owner,
             createdAt: Date.now(),
-            phase:
-              catalog && !req.mediaFormatKey
+            subtitleOnly,
+            caption,
+            phase: caption
+              ? 'subtitles'
+              : catalog && !req.mediaFormatKey
                 ? download
                   ? 'starting'
                   : 'ready'
@@ -857,7 +914,7 @@ export class MediaSelectionQueue {
                 ? Date.now() + 60_000
                 : null,
             held: later,
-            useDefaultWhenReady: download && !catalog,
+            useDefaultWhenReady: !subtitleOnly && download && !catalog,
             taskId: null,
           })
         )
@@ -876,6 +933,9 @@ export class MediaSelectionQueue {
         if (
           existing &&
           (existing.owner !== owner ||
+            existing.subtitleOnly !== item.subtitleOnly ||
+            (item.subtitleOnly &&
+              existing.choice?.subtitles[0] !== item.choice?.subtitles[0]) ||
             JSON.stringify(existing.request) !== JSON.stringify(item.request))
         )
           throw new Error('Conflicting selection request')
