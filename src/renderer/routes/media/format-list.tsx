@@ -307,7 +307,7 @@ export function FormatList({
       title={label}
       aria-label={label}
       disabled={busy}
-      className="inline-flex shrink-0 items-center gap-1 rounded p-0.5 normal-case hover:bg-accent hover:text-foreground focus-visible:ring-1"
+      className="inline-flex shrink-0 items-center gap-1 rounded bg-foreground/10 p-0.5 normal-case hover:bg-foreground/15 hover:text-foreground focus-visible:ring-1 active:bg-foreground/20 dark:active:bg-foreground/8"
       onClick={() => {
         setExpanded({ ...expanded, [activeTab]: next === 'all' })
         if (next === 'all' || next === 'recommended') return
