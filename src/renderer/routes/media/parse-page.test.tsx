@@ -199,6 +199,47 @@ it.each([
   expect(await screen.findByText(name)).toHaveAttribute('title', url)
 })
 
+it.each([
+  { creator: undefined, duration: 325, title: 'Movie', separators: 1 },
+  { creator: '创作者', duration: 325, title: 'Movie', separators: 2 },
+  {
+    creator: 'A very long creator name '.repeat(12).trim(),
+    duration: 325,
+    title: 'Movie',
+    separators: 2,
+  },
+  { creator: 'Artist', duration: undefined, title: 'Movie', separators: 1 },
+  { creator: 'Artist', duration: 0, title: '', separators: 0 },
+])(
+  'renders the optional creator in the summary (%j)',
+  async ({ creator, duration, title, separators }) => {
+    const original = invoke.getMockImplementation()!
+    invoke.mockImplementation(async (key, ...args) =>
+      key === Commands.MediaPreview &&
+      (args[0] as { action: string }).action === 'inspect'
+        ? { ...catalog, duration, title, creator }
+        : original(key, ...args)
+    )
+    mount()
+    await inspect()
+    await screen.findByRole('heading', { name: title || 'example.com' })
+    const metadata = title
+      ? screen.getByText('example.com').parentElement!
+      : screen.getByText(creator!).parentElement!
+    if (duration) expect(metadata).toHaveTextContent('05:25')
+    if (creator) {
+      const name = screen.getByText(creator)
+      expect(name.parentElement).toBe(metadata)
+      expect(name).toHaveAttribute('title', creator)
+      expect(name).toHaveClass('truncate')
+      if (!title && !duration) expect(metadata).toHaveTextContent(/^Artist$/)
+    }
+    expect(metadata.querySelectorAll('[aria-hidden="true"]')).toHaveLength(
+      separators
+    )
+  }
+)
+
 it('reclaims the cover space when the thumbnail request returns no image', async () => {
   const pending = Promise.withResolvers<unknown>()
   const original = invoke.getMockImplementation()!

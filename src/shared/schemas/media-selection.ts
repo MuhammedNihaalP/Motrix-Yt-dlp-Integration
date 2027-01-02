@@ -44,6 +44,7 @@ export const subtitleTrackSchema = z.object({
 })
 export const mediaCatalogSchema = z.object({
   title: z.string(),
+  creator: z.string().max(500).optional(),
   duration: z.number().finite().nonnegative().optional(),
   cover: z
     .string()

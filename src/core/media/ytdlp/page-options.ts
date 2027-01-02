@@ -100,6 +100,10 @@ interface Info {
   entries?: unknown[]
   http_headers?: Record<string, string>
   title?: string
+  uploader?: unknown
+  channel?: unknown
+  creator?: unknown
+  artist?: unknown
   duration?: number
   formats?: unknown[]
   thumbnail?: string
@@ -174,7 +178,11 @@ function pageCatalog(
     }
   }
   const formats = plans.map((plan) => plan.format)
+  const creator = [info.uploader, info.channel, info.creator, info.artist]
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .find(Boolean)
   return {
+    ...(creator && { creator: creator.slice(0, 500) }),
     ...(typeof info.duration === 'number' &&
       Number.isFinite(info.duration) &&
       info.duration >= 0 && { duration: info.duration }),

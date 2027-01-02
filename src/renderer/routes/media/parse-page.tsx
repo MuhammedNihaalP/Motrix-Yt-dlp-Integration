@@ -299,11 +299,28 @@ function MediaSummary({
                 {site}
               </bdi>
             )}
+            {catalog.title && catalog.duration ? (
+              <span aria-hidden="true" className="shrink-0">
+                ·
+              </span>
+            ) : null}
             {catalog.duration ? (
               <bdi className="shrink-0 tabular-nums" dir="ltr">
                 {formatDurationHMS(catalog.duration)}
               </bdi>
             ) : null}
+            {catalog.creator && (
+              <>
+                {catalog.title || catalog.duration ? (
+                  <span aria-hidden="true" className="shrink-0">
+                    ·
+                  </span>
+                ) : null}
+                <bdi className="min-w-0 truncate" title={catalog.creator}>
+                  {catalog.creator}
+                </bdi>
+              </>
+            )}
           </div>
         </div>
         {catalog.subtitles.length > 0 && (

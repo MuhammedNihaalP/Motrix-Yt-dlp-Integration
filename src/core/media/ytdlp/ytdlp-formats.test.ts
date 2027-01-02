@@ -82,6 +82,39 @@ function makeLister(
   })
 }
 
+describe('media catalog creator', () => {
+  it.each([
+    [
+      {
+        uploader: '  Uploader  ',
+        channel: 'Channel',
+        creator: 'Creator',
+        artist: 'Artist',
+      },
+      'Uploader',
+    ],
+    [{ uploader: '  ', channel: '频道', creator: 'Creator' }, '频道'],
+    [
+      { uploader: null, channel: 123, creator: 'Creator', artist: 'Artist' },
+      'Creator',
+    ],
+    [{ artist: 'കലാകാരൻ' }, 'കലാകാരൻ'],
+    [{ uploader: [], channel: '', creator: '  ', artist: null }, undefined],
+    [{}, undefined],
+    [{ uploader: 'a'.repeat(600) }, 'a'.repeat(500)],
+  ])('preserves one usable creator from %j', async (metadata, expected) => {
+    const child = spawnResult({ ...info, ...metadata })
+    const result = await inspectPage(
+      req.url,
+      { binary: 'yt-dlp', spawn: child.spawn, mux: true },
+      new AbortController().signal
+    )
+    const catalog = mediaCatalogSchema.parse(result)
+    expect(catalog.creator).toBe(expected)
+    expect(child.spy).toHaveBeenCalledOnce()
+  })
+})
+
 describe('public format extraction', () => {
   it('lists complete Twitter MP4 variants when the extractor omits codec names', () => {
     const mp4 = {
