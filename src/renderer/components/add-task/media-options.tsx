@@ -7,6 +7,7 @@ import {
   SelectValue,
 } from '@renderer/components/ui/select'
 import { formatDurationHMS } from '@renderer/lib/format'
+import { mediaSiteName } from '@renderer/lib/media-site-name'
 import { cn } from '@renderer/lib/utils'
 import {
   compactMediaFormats,
@@ -104,8 +105,8 @@ export function MediaCard({
   children?: ReactNode
 }) {
   const { t } = useTranslation()
-  const host = new URL(url).hostname.replace(/^www\./, '')
-  const title = catalog?.title || host
+  const site = mediaSiteName(url)
+  const title = catalog?.title || site
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-lg bg-muted/45 p-2.5">
       <MediaCover
@@ -117,7 +118,7 @@ export function MediaCard({
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
           <span className="truncate" title={url}>
-            {host}
+            {site}
           </span>
           {status && (
             <span className="ms-auto truncate tabular-nums" title={status}>

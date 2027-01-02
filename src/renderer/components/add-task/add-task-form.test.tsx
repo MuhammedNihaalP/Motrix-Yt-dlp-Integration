@@ -338,6 +338,7 @@ describe('AddTaskForm', () => {
           expect(screen.queryByText('Known clip')).toBeNull()
         } else {
           await screen.findByText('Known clip')
+          expect(screen.getByText('YouTube')).toHaveAttribute('title', page)
           expect(invokeMock).toHaveBeenCalledWith(
             Commands.MediaPreview,
             expect.objectContaining({

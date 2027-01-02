@@ -168,6 +168,37 @@ async function inspect() {
   fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
   return box
 }
+it.each([
+  ['music.youtube.com', 'YouTube'],
+  ['player.vimeo.com', 'Vimeo'],
+  ['hotstar.com', 'JioHotstar'],
+  ['jiosaavn.com', 'JioSaavn'],
+  ['sonyliv.com', 'SonyLIV'],
+  ['mxplayer.in', 'Amazon MX Player'],
+  ['douyin.com', 'Douyin'],
+  ['weibo.com', 'Weibo'],
+  ['m.weibo.cn', 'Weibo'],
+  ['xiaohongshu.com', 'Xiaohongshu'],
+  ['youku.com', 'Youku'],
+  ['music.163.com', 'NetEase Cloud Music'],
+  ['bsky.app', 'Bluesky'],
+  ['tumblr.com', 'Tumblr'],
+  ['kick.com', 'Kick'],
+  ['vidio.com', 'Vidio'],
+  ['v.douyin.com', 'Douyin'],
+  ['douyin.com.example.org', 'douyin.com.example.org'],
+  ['www.example.org', 'www.example.org'],
+  ['notyoutube.com', 'notyoutube.com'],
+  ['youtube.com.example.org', 'youtube.com.example.org'],
+])('shows the source for %s and keeps the original URL', async (host, name) => {
+  mount()
+  const url = `https://${host}/watch?v=clip`
+  const box = await screen.findByRole('textbox', { name: 'Page URL' })
+  fireEvent.change(box, { target: { value: url } })
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
+  expect(await screen.findByText(name)).toHaveAttribute('title', url)
+})
+
 it('reclaims the cover space when the thumbnail request returns no image', async () => {
   const pending = Promise.withResolvers<unknown>()
   const original = invoke.getMockImplementation()!

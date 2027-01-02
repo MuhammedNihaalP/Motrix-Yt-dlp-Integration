@@ -25,6 +25,7 @@ import { toast } from '@renderer/components/ui/toast'
 import { useByteFormat } from '@renderer/hooks/use-byte-format'
 import { useVideoToolStatus } from '@renderer/hooks/use-video-tool-status'
 import { formatDurationHMS } from '@renderer/lib/format'
+import { mediaSiteName } from '@renderer/lib/media-site-name'
 import { openAddTaskDialog } from '@renderer/lib/open-add-task-dialog'
 import { transport } from '@renderer/lib/transport'
 import { cn } from '@renderer/lib/utils'
@@ -272,7 +273,7 @@ function MediaSummary({
   catalog: MediaCatalog
 }) {
   const { loadingCover, subtitles, submitting } = useMediaPage()
-  const site = new URL(url).hostname
+  const site = mediaSiteName(url)
   const title = catalog.title || site
   return (
     <section className="flex min-w-0 shrink-0 items-center gap-3">
