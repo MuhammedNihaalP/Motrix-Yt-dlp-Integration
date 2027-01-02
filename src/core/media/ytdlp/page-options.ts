@@ -1,17 +1,16 @@
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
-import path from 'node:path'
+import { admitHttpSource } from '@core/task/source-admission'
+import { isValidHttpHeaderValue } from '@shared/lib/http-header-validation'
 import { isYouTubeUrl } from '@shared/lib/media-url'
 import {
   type MediaCatalog,
   type MediaInspectionFailure,
   mediaLanguageSchema,
 } from '@shared/schemas/media-selection'
-import type { PublishSubtitle } from '../subtitle-files'
 import { type PageFormatPlan, pageFormatPlans } from './page-formats'
 import { populateTransferSizes } from './page-sizes'
 import { emptyFormatReason } from './page-stream'
 import type { QuickJsPaths } from './quickjs-session'
-import { safeYtdlpArgs, spawnResolve } from './ytdlp-execution'
+import { isPublicMediaUrl, spawnResolve } from './ytdlp-execution'
 import type { SpawnLike } from './ytdlp-locator'
 import {
   buildYtdlpArgs,
@@ -75,14 +74,31 @@ function inspectionFailure(output: string): MediaInspectionFailure {
   return reason === 'format-unavailable' ? 'unavailable' : 'failed'
 }
 
-type Track = MediaCatalog['subtitles'][number]
+export type Track = MediaCatalog['subtitles'][number]
 type SubtitleFormat = {
   ext?: string
   url?: string
   name?: string
   protocol?: string
+  http_headers?: Record<string, string>
+  fragments?: unknown
 }
+function directSubtitle(
+  f: SubtitleFormat
+): f is SubtitleFormat & { url: string } {
+  return (
+    !!f &&
+    typeof f.url === 'string' &&
+    isPublicMediaUrl(f.url) &&
+    (!f.protocol || f.protocol === 'http' || f.protocol === 'https') &&
+    !f.fragments &&
+    !/\.(m3u8|mpd)$/i.test(new URL(f.url).pathname)
+  )
+}
+
 interface Info {
+  entries?: unknown[]
+  http_headers?: Record<string, string>
   title?: string
   duration?: number
   formats?: unknown[]
@@ -90,11 +106,30 @@ interface Info {
   thumbnails?: { url?: string; width?: number; height?: number }[]
   format_id?: string
   height?: number
-  requested_formats?: { format_id?: string }[]
+  requested_formats?: {
+    format_id?: string
+    http_headers?: Record<string, string>
+  }[]
   subtitles?: Record<string, SubtitleFormat[]>
   automatic_captions?: Record<string, SubtitleFormat[]>
 }
+// Private, one-use metadata tied to the exact in-memory catalog object.
+// A restart, retry, different route or delayed selection resolves afresh.
+type CaptionSource = SubtitleFormat & { url: string }
+const inspectedCaptions = new WeakMap<
+  Track,
+  {
+    page: string
+    proxy?: string
+    until: number
+    source: CaptionSource
+    defaults?: Record<string, string>
+    headers?: Record<string, string>
+  }
+>()
 function pageCatalog(
+  page: string,
+  proxy: string | undefined,
   info: Info,
   plans: PageFormatPlan[],
   preferred: PageFormatPlan | undefined
@@ -110,21 +145,32 @@ function pageCatalog(
         !Array.isArray(formats)
       )
         continue
-      const usable = formats.filter(
-        (f) => f && typeof f.url === 'string' && /^https?:\/\//i.test(f.url)
-      )
+      const usable = formats.filter(directSubtitle)
       const track =
         usable.find((f) => f.ext === 'vtt') ??
         usable.find((f) => f.ext === 'srt')
       if (track?.ext !== 'vtt' && track?.ext !== 'srt') continue
-      subtitles.push({
+      const descriptor: Track = {
         key: `${automatic ? 'auto' : 'manual'}:${language}`,
         language,
         automatic,
         name:
           typeof track.name === 'string' ? track.name.slice(0, 160) : language,
         ext: track.ext,
-      })
+      }
+      subtitles.push(descriptor)
+      if (isYouTubeUrl(page) && !info.entries?.length) {
+        const source = pickCaption(page, descriptor, usable)
+        if (source)
+          inspectedCaptions.set(descriptor, {
+            page,
+            proxy,
+            source,
+            until: Date.now() + 60_000,
+            defaults: info.requested_formats?.[0]?.http_headers,
+            headers: info.http_headers,
+          })
+      }
     }
   }
   const formats = plans.map((plan) => plan.format)
@@ -221,7 +267,6 @@ export async function inspectPage(
       is_live?: boolean
       live_status?: string
       availability?: string
-      entries?: unknown[]
     }
   >(result.stdout)
   if (info.has_drm === true) throw new MediaInspectionError('drm')
@@ -280,81 +325,102 @@ export async function inspectPage(
   const blockedVideo =
     withFfmpeg.some((p) => p.format.kind === 'video') && !selector
   return pageCatalog(
+    url,
+    tool.proxy,
     info,
     plans,
     blockedVideo ? undefined : defaultPlan(info, plans, tool, invalidSelector)
   )
 }
-export async function writePageSubtitles(
+
+// Resolve immediately before each transfer. Signed URLs never enter the catalog.
+export async function resolvePageSubtitle(
   url: string,
-  videoPath: string,
-  tracks: Track[],
+  track: Track,
   tool: PageTool,
-  signal: AbortSignal,
-  publish: PublishSubtitle
+  signal: AbortSignal
 ) {
-  const dir = path.dirname(videoPath)
-  const video = await stat(videoPath)
-  const stem = path.parse(videoPath).name
-  const args = safeYtdlpArgs(tool.proxy)
-  if (!args) throw new Error('proxy')
-  for (const track of tracks) {
-    signal.throwIfAborted()
-    const stage = await mkdtemp(path.join(dir, '.motrix-captions-'))
-    try {
-      const result = await spawnResolve(
-        tool.binary,
-        [
-          ...args.filter((arg) => arg !== '--dump-single-json'),
-          '--no-simulate',
-          track.automatic ? '--write-auto-subs' : '--write-subs',
-          '--sub-langs',
-          `^${track.language}$`,
-          '--sub-format',
-          track.ext,
-          '--paths',
-          stage,
-          '--output',
-          'caption.%(ext)s',
-        ],
-        90_000,
-        tool.spawn,
-        { input: `${url}\n`, signal, quickjs: tool.quickjs }
-      )
-      if (result.code !== 0) throw new Error('subtitles')
-      const files = (await readdir(stage, { withFileTypes: true })).filter(
-        (f) => f.isFile() && f.name.endsWith(`.${track.ext}`)
-      )
-      if (files.length !== 1) throw new Error('subtitles')
-      const file = path.join(stage, files[0].name)
-      const size = (await stat(file)).size
-      if (!size || size > 16 * 1024 * 1024) throw new Error('subtitles')
-      const bytes = await readFile(file)
+  signal.throwIfAborted()
+  const recent = inspectedCaptions.get(track)
+  inspectedCaptions.delete(track)
+  if (
+    recent &&
+    recent.page === url &&
+    recent.proxy === tool.proxy &&
+    recent.until > Date.now()
+  )
+    return captionRequest(url, recent.source, recent.headers, recent.defaults)
+  const result = await spawnResolve(
+    tool.binary,
+    buildYtdlpArgs(url, { proxy: tool.proxy, listFormats: true }),
+    60_000,
+    tool.spawn,
+    { input: `${url}\n`, signal, quickjs: tool.quickjs }
+  )
+  if (result.code !== 0)
+    throw new MediaInspectionError(inspectionFailure(result.stderr))
+  const info = parseYtdlpStdout<Info>(result.stdout)
+  const group = track.automatic ? info.automatic_captions : info.subtitles
+  const formats = group?.[track.language]
+  const source =
+    Array.isArray(formats) &&
+    pickCaption(url, track, formats.filter(directSubtitle))
+  if (!source || info.entries?.length)
+    throw new Error('Subtitle track unavailable')
+  return captionRequest(
+    url,
+    source,
+    info.http_headers,
+    info.requested_formats?.[0]?.http_headers
+  )
+}
+function pickCaption(url: string, track: Track, formats: CaptionSource[]) {
+  const candidates = formats.filter((f) => f.ext === track.ext)
+  // YouTube may list translations from several source languages under one
+  // automatic caption language. Prefer the original caption when present.
+  const original =
+    track.automatic && isYouTubeUrl(url)
+      ? candidates.find((f) => {
+          const target = new URL(f.url)
+          return (
+            isYouTubeUrl(f.url) &&
+            target.pathname === '/api/timedtext' &&
+            !target.searchParams.get('tlang') &&
+            target.searchParams.get('lang')?.toLowerCase() ===
+              track.language.replace(/-orig$/, '').toLowerCase()
+          )
+        })
+      : undefined
+  return original ?? candidates[0]
+}
+function captionRequest(
+  url: string,
+  source: CaptionSource,
+  pageHeaders?: Record<string, string>,
+  streamHeaders?: Record<string, string>
+) {
+  const headers: Record<string, string> = {}
+  // With separate YouTube audio and video streams yt-dlp can omit the
+  // page headers. Preserve its public request defaults for timed text only.
+  const defaults =
+    isYouTubeUrl(url) &&
+    isYouTubeUrl(source.url) &&
+    new URL(source.url).pathname === '/api/timedtext'
+      ? streamHeaders
+      : undefined
+  for (const set of [defaults, pageHeaders, source.http_headers]) {
+    for (const [name, value] of Object.entries(set ?? {})) {
       if (
-        track.ext === 'vtt' &&
-        !bytes
-          .toString('utf8', 0, 24)
-          .replace(/^\uFEFF/, '')
-          .startsWith('WEBVTT')
+        set === defaults &&
+        !/^(user-agent|accept|accept-language)$/i.test(name)
       )
-        throw new Error('subtitles')
-      if (!bytes.includes(Buffer.from('-->')))
-        throw new Error('Empty subtitle track')
-      const target = path.join(
-        dir,
-        `${stem}.${track.language}${track.automatic ? '.auto' : ''}.${track.ext}`
-      )
-      signal.throwIfAborted()
-      const current = await stat(videoPath)
-      if (
-        current.dev !== video.dev ||
-        current.ino !== video.ino ||
-        current.size !== video.size
-      )
-        throw new Error('Video changed')
-      await publish(file, target, bytes)
-    } finally {
-      await rm(stage, { recursive: true, force: true })
+        continue
+      if (!/^(user-agent|referer|origin|accept|accept-language)$/i.test(name))
+        continue
+      if (typeof value !== 'string' || !isValidHttpHeaderValue(value))
+        throw new Error('Invalid subtitle header')
+      headers[name.toLowerCase()] = value
     }
   }
+  return { url: admitHttpSource(source.url), headers }
 }

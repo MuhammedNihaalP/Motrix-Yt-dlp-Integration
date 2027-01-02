@@ -9,7 +9,8 @@ export function hasMediaReplay(task: Pick<DownloadTask, 'instances'>): boolean {
   )
 }
 
-export type PendingMediaPhase = 'inspecting' | 'ready' | 'starting' | 'failed'
+export type PendingMediaPhase =
+  'inspecting' | 'ready' | 'starting' | 'subtitles' | 'failed'
 
 export function mediaSelectionPhase(
   task: Pick<DownloadTask, 'instances'>
@@ -24,6 +25,7 @@ export function selectionInstancePhase(
   return phase === 'inspecting' ||
     phase === 'ready' ||
     phase === 'starting' ||
+    phase === 'subtitles' ||
     phase === 'failed'
     ? phase
     : null
@@ -31,6 +33,7 @@ export function selectionInstancePhase(
 
 export function mediaSelectionLabel(task: Pick<DownloadTask, 'instances'>) {
   const phase = mediaSelectionPhase(task)
+  if (phase === 'subtitles') return 'panel.downloads.status.downloading'
   if (phase === 'ready') return 'mediaPicker.waiting'
   if (phase === 'failed') return 'common.retry'
   return phase ? 'common.loading' : null

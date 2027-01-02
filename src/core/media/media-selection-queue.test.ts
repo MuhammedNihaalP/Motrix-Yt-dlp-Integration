@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { SegmentDownloadError } from '@core/download/segment-downloader'
 import type { SecretStore } from '@core/plugin/capabilities/secret-store'
 import { LibsodiumSecretStore } from '@core/plugin/secret-store-libsodium'
 import { MotrixDatabase } from '@core/session/motrix-database'
@@ -13,6 +14,7 @@ import { TaskStatus } from '@shared/types/task'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MediaSelectionQueue } from './media-selection-queue'
 import { MediaSelectionRecords } from './media-selection-records'
+import type { createSubtitleDownloader } from './subtitle-download'
 import type { ShellYtdlpResolver } from './ytdlp/host-resolver'
 
 const catalog = {
@@ -54,7 +56,7 @@ afterEach(async () => {
   db.close()
   await rm(dir, { recursive: true, force: true })
 })
-function fixture(auto = true) {
+function fixture(auto = true, videoStatus = TaskStatus.Completed) {
   let owner = ''
   const tasks = new TaskManager()
   const deps = {
@@ -62,8 +64,10 @@ function fixture(auto = true) {
     records: new MediaSelectionRecords(db, tasks, () => {}, secrets),
     tool: {
       inspect: vi.fn<ShellYtdlpResolver['inspect']>(async () => catalog),
-      subtitles: vi.fn(async () => {}),
     },
+    downloadSubtitle: vi.fn<ReturnType<typeof createSubtitleDownloader>>(
+      async () => {}
+    ),
     settings: () => ({
       ...DEFAULT_MEDIA_SETTINGS,
       ytdlpEnabled: true,
@@ -79,7 +83,7 @@ function fixture(auto = true) {
         pending = tasks.getById(id)!
       const result = {
         ...pending,
-        status: TaskStatus.Completed,
+        status: videoStatus,
         finalPath: path.join(dir, 'Film.mkv'),
         instances: [
           {
@@ -590,7 +594,7 @@ describe('host-owned media selection', () => {
     const f = fixture(false),
       q = f.start(),
       id = await f.prepare(q)
-    f.deps.tool.subtitles.mockRejectedValueOnce(new Error('unavailable'))
+    f.deps.downloadSubtitle.mockRejectedValueOnce(new Error('unavailable'))
     await vi.advanceTimersByTimeAsync(80_000)
     expect(f.deps.create).not.toHaveBeenCalled()
     await q.handle({
@@ -602,11 +606,113 @@ describe('host-owned media selection', () => {
     expect(await q.handle({ action: 'list' })).toMatchObject([
       { phase: 'failed', reason: 'subtitles' },
     ])
-    await q.handle({ action: 'retry', ids: [id] })
+    const [caption] = await q.handle({ action: 'list' })
+    expect(caption.id).not.toBe(id)
+    expect(f.tasks.getById(id)?.status).toBe(TaskStatus.Completed)
+    await q.handle({ action: 'retry', ids: [caption.id] })
     await vi.advanceTimersByTimeAsync(1100)
     expect(await q.handle({ action: 'list' })).toEqual([])
     expect(f.deps.create).toHaveBeenCalledOnce()
-    expect(f.deps.tool.subtitles).toHaveBeenCalledTimes(2)
+    expect(f.deps.downloadSubtitle).toHaveBeenCalledTimes(2)
+  })
+  it('publishes Arabic while the video is downloading and keeps a separate retry across restart', async () => {
+    const f = fixture(false, TaskStatus.Downloading)
+    const ar = {
+      ...catalog.subtitles[0],
+      language: 'ar',
+      key: 'auto:ar',
+      name: 'Arabic',
+      automatic: true,
+    }
+    f.deps.tool.inspect.mockResolvedValueOnce({
+      ...catalog,
+      subtitles: [...catalog.subtitles, ar],
+    })
+    const q = f.start(),
+      id = await f.prepare(q)
+    await vi.advanceTimersByTimeAsync(50)
+    const bytes = Buffer.from('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nمرحبا')
+    const stage = path.join(dir, 'caption.tmp')
+    await writeFile(stage, bytes)
+    const target = path.join(dir, 'Film.ar.auto.vtt')
+    f.deps.downloadSubtitle.mockImplementation(
+      async (_url, _proxy, video, track, _signal, publish, reserved) => {
+        expect(video).toBe(path.join(dir, 'Film.mkv'))
+        expect(reserved).toBe(true)
+        if (!track.automatic) throw new SegmentDownloadError(0, 'HTTP 429')
+        await publish(stage, target, bytes)
+      }
+    )
+    await q.handle({
+      action: 'confirm',
+      id,
+      choice: { height: 360, subtitles: ['manual:en', ar.key] },
+    })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(f.deps.downloadSubtitle).toHaveBeenCalledTimes(2)
+    expect(f.tasks.getAll()).toHaveLength(3)
+    await vi.waitFor(() =>
+      expect(
+        f.tasks.getAll().find((t) => t.name === 'Film.ar.auto.vtt')?.status
+      ).toBe(TaskStatus.Completed)
+    )
+    const child = f.tasks.getAll().find((t) => t.name === 'Film.ar.auto.vtt')!
+    expect(child).toMatchObject({
+      finalPath: target,
+      diskPath: target,
+      fileCount: 1,
+      progress: 1,
+      totalBytes: bytes.length,
+    })
+    expect(db.getTask(child.id)?.instances[0]).toMatchObject({
+      diskPath: target,
+      status: TaskStatus.Completed,
+      payload: {},
+    })
+    expect(await readFile(target)).toEqual(bytes)
+    expect(f.tasks.getById(id)?.status).toBe(TaskStatus.Downloading)
+    const [failed] = await q.handle({ action: 'list' })
+    expect(failed).toMatchObject({
+      phase: 'failed',
+      reason: 'HTTP 429',
+      title: 'Film.en.vtt',
+    })
+    await q.stopAndDrain()
+    const next = f.start()
+    f.deps.downloadSubtitle.mockResolvedValueOnce()
+    await next.handle({ action: 'retry', ids: [failed.id] })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(f.deps.downloadSubtitle).toHaveBeenCalledTimes(3)
+    expect(f.deps.downloadSubtitle.mock.calls[2][3].key).toBe('manual:en')
+    expect(f.deps.create).toHaveBeenCalledOnce()
+    expect(await next.handle({ action: 'list' })).toEqual([])
+  })
+  it('discards one running caption without cancelling its video', async () => {
+    const f = fixture(false, TaskStatus.Downloading),
+      q = f.start(),
+      id = await f.prepare(q)
+    f.deps.downloadSubtitle.mockImplementation(
+      (_url, _proxy, _video, _track, signal) =>
+        new Promise<void>((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason))
+        )
+    )
+    await vi.advanceTimersByTimeAsync(50)
+    await q.handle({
+      action: 'confirm',
+      id,
+      choice: { height: 360, subtitles: ['manual:en'] },
+    })
+    await vi.advanceTimersByTimeAsync(50)
+    const [caption] = await q.handle({ action: 'list' })
+    expect(f.tasks.getById(caption.id)).toMatchObject({
+      name: 'Film.en.vtt',
+      status: TaskStatus.Downloading,
+    })
+    q.discardTask(caption.id)
+    expect(f.deps.downloadSubtitle.mock.calls[0][4].aborted).toBe(true)
+    expect(db.getTask(caption.id)).toBeNull()
+    expect(f.tasks.getById(id)?.status).toBe(TaskStatus.Downloading)
   })
   it('removes the waiting task and its deadline together', async () => {
     const f = fixture(),

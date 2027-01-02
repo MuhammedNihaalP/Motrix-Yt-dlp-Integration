@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { pageFormatPlans } from './page-formats'
+import { inspectPage, resolvePageSubtitle } from './page-options'
 import type { SpawnLike } from './ytdlp-locator'
 import {
   containerForFormats,
@@ -697,5 +698,197 @@ it.each([
     }
     const plans = pageFormatPlans(info, 'https://example.org/watch', true)
     expect(plans[0].format.bitrate).toBe(expected)
+  }
+)
+
+it('resolves the exact caption from fresh metadata without giving yt-dlp any file output', async () => {
+  const url = 'https://cdn.test/en.vtt?token=fresh'
+  const child = fakeChild({
+    stdout: JSON.stringify({
+      http_headers: { 'User-Agent': 'test', Cookie: 'private' },
+      subtitles: { en: [{ ext: 'vtt', url: 'https://cdn.test/manual.vtt' }] },
+      automatic_captions: {
+        en: [
+          {
+            ext: 'vtt',
+            url: 'https://cdn.test/list.m3u8',
+            protocol: 'm3u8_native',
+          },
+          { ext: 'srt', url: 'https://cdn.test/en.srt' },
+          {
+            ext: 'vtt',
+            url,
+            http_headers: { 'User-Agent': 'caption', Authorization: 'private' },
+          },
+        ],
+      },
+    }),
+  })
+  const spawn = vi.fn(spawnWith(child))
+  const track = {
+    language: 'en',
+    automatic: true,
+    key: 'auto:en',
+    name: 'English',
+    ext: 'vtt' as const,
+  }
+  const result = await resolvePageSubtitle(
+    'https://example.com/movie',
+    track,
+    { binary: 'yt-dlp', spawn, mux: false },
+    new AbortController().signal
+  )
+  expect(result).toEqual({ url, headers: { 'user-agent': 'caption' } })
+  const args = spawn.mock.calls[0][1]
+  expect(args).toEqual(
+    expect.arrayContaining(['--skip-download', '--dump-single-json'])
+  )
+  expect(args).not.toContain('--write-subs')
+  expect(args).not.toContain('--write-auto-subs')
+})
+
+it('never substitutes automatic captions for missing manual subtitles', async () => {
+  const spawn = spawnWith(
+    fakeChild({
+      stdout: JSON.stringify({
+        automatic_captions: {
+          en: [{ ext: 'vtt', url: 'https://cdn.test/auto.vtt' }],
+        },
+      }),
+    })
+  )
+  await expect(
+    resolvePageSubtitle(
+      'https://example.com/movie',
+      {
+        language: 'en',
+        automatic: false,
+        key: 'manual:en',
+        name: 'English',
+        ext: 'vtt',
+      },
+      { binary: 'yt-dlp', spawn, mux: false },
+      new AbortController().signal
+    )
+  ).rejects.toThrow('Subtitle track unavailable')
+})
+
+it('prefers the native YouTube automatic caption over a translated alternative', async () => {
+  const translated =
+    'https://www.youtube.com/api/timedtext?lang=ar&tlang=en&fmt=vtt'
+  const original = 'https://www.youtube.com/api/timedtext?lang=en&fmt=vtt'
+  const spawn = spawnWith(
+    fakeChild({
+      stdout: JSON.stringify({
+        automatic_captions: {
+          en: [
+            { ext: 'vtt', url: translated },
+            {
+              ext: 'srt',
+              url: 'https://www.youtube.com/api/timedtext?lang=en&fmt=srt',
+            },
+            { ext: 'vtt', url: original },
+          ],
+        },
+      }),
+    })
+  )
+  const result = await resolvePageSubtitle(
+    'https://youtu.be/example',
+    {
+      language: 'en',
+      automatic: true,
+      key: 'auto:en',
+      name: 'English',
+      ext: 'vtt',
+    },
+    { binary: 'yt-dlp', spawn, mux: false },
+    new AbortController().signal
+  )
+  expect(result.url).toBe(original)
+})
+
+it('keeps the signed Arabic translation URL and safe request defaults for split YouTube streams', async () => {
+  const url =
+    'https://www.youtube.com/api/timedtext?lang=en&kind=asr&tlang=ar&fmt=vtt&sig=a%2Bb'
+  const spawn = spawnWith(
+    fakeChild({
+      stdout: JSON.stringify({
+        requested_formats: [
+          {
+            http_headers: {
+              'User-Agent': 'extractor',
+              Accept: '*/*',
+              Cookie: 'private',
+              Referer: 'https://cdn.test/private',
+            },
+          },
+        ],
+        automatic_captions: {
+          ar: [{ ext: 'vtt', url, http_headers: { Accept: 'text/vtt' } }],
+        },
+      }),
+    })
+  )
+  const result = await resolvePageSubtitle(
+    'https://youtu.be/UuPoIBXOttw',
+    {
+      language: 'ar',
+      automatic: true,
+      key: 'auto:ar',
+      name: 'Arabic',
+      ext: 'vtt',
+    },
+    { binary: 'yt-dlp', spawn, mux: true },
+    new AbortController().signal
+  )
+  expect(result).toEqual({
+    url,
+    headers: { 'user-agent': 'extractor', accept: 'text/vtt' },
+  })
+})
+
+it.each([false, true])(
+  'uses a recent caption once without exposing the link and refreshes on retry (automatic %s)',
+  async (automatic) => {
+    const page = 'https://youtu.be/UuPoIBXOttw'
+    const url =
+      'https://www.youtube.com/api/timedtext?lang=en&tlang=ar&fmt=vtt&sig=private'
+    const manual =
+      'https://www.youtube.com/api/timedtext?lang=ar&fmt=vtt&sig=private'
+    const metadata = {
+      subtitles: { ar: [{ ext: 'vtt', url: manual }] },
+      formats: [
+        {
+          format_id: '18',
+          url: 'https://cdn.test/movie.mp4',
+          height: 720,
+          ext: 'mp4',
+          vcodec: 'h264',
+          acodec: 'aac',
+          protocol: 'https',
+        },
+      ],
+      automatic_captions: { ar: [{ ext: 'vtt', url }] },
+    }
+    const spawn = vi.fn(
+      spawnWith(fakeChild({ stdout: JSON.stringify(metadata) }))
+    )
+    const tool = { binary: 'yt-dlp', spawn, mux: true }
+    const signal = new AbortController().signal
+    const catalog = await inspectPage(page, tool, signal)
+    expect(JSON.stringify(catalog)).not.toContain('private')
+    const track = catalog.subtitles.find((t) => t.automatic === automatic)!
+    expect((await resolvePageSubtitle(page, track, tool, signal)).url).toBe(
+      automatic ? url : manual
+    )
+    expect(spawn).toHaveBeenCalledTimes(1)
+    const refresh = vi.fn(
+      spawnWith(fakeChild({ stderr: 'HTTP Error 429: Too Many Requests' }, 1))
+    )
+    await expect(
+      resolvePageSubtitle(page, track, { ...tool, spawn: refresh }, signal)
+    ).rejects.toMatchObject({ failure: 'rateLimited' })
+    expect(refresh).toHaveBeenCalledOnce()
   }
 )

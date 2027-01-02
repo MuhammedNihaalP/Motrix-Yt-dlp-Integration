@@ -60,6 +60,7 @@ import {
   createPageTransfers,
   type PageTransfers,
 } from '@core/media/page-transfers'
+import { createSubtitleDownloader } from '@core/media/subtitle-download'
 import type { MediaResolver } from '@core/media/ytdlp/media-resolver'
 import { mediaQuickJsPaths } from '@core/media/ytdlp/quickjs-session'
 import { NotificationCenter } from '@core/notifications/notification-center'
@@ -2923,6 +2924,11 @@ async function initializeMainProcess(): Promise<void> {
     events: eventBus,
     userDataDir: platform.userDataDir,
     tool: shellYtdlpResolver,
+    downloadSubtitle: createSubtitleDownloader(
+      shellYtdlpResolver.resolveSubtitle,
+      segmentAria2Client,
+      mediaTmpDir
+    ),
     validateRoute: (proxy) => {
       if (
         proxy?.trim() &&

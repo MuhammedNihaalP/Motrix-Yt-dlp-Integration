@@ -51,6 +51,7 @@ import { MediaSelectionQueue } from '@core/media/media-selection-queue'
 import { MediaSelectionRecords } from '@core/media/media-selection-records'
 import { makeResolveMedia } from '@core/media/page-resolver'
 import { createPageTransfers } from '@core/media/page-transfers'
+import { createSubtitleDownloader } from '@core/media/subtitle-download'
 import { createShellYtdlpResolver } from '@core/media/ytdlp/host-resolver'
 import { mediaQuickJsPaths } from '@core/media/ytdlp/quickjs-session'
 import { NotificationCenter } from '@core/notifications/notification-center'
@@ -1330,6 +1331,11 @@ async function main() {
     events: eventBus,
     userDataDir: platform.userDataDir,
     tool: pageResolver,
+    downloadSubtitle: createSubtitleDownloader(
+      pageResolver.resolveSubtitle,
+      mediaRuntime.segmentAria2,
+      mediaRuntime.tmpRoot
+    ),
     owner: () => {
       const u = currentNasUser()
       return u

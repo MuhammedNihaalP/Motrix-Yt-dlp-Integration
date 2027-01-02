@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomUUID } from 'node:crypto'
 import {
   existsSync,
   readdirSync,
@@ -7,6 +8,7 @@ import {
   statSync,
 } from 'node:fs'
 import path from 'node:path'
+import { SegmentDownloadError } from '@core/download/segment-downloader'
 import type { EventBus } from '@core/events/event-bus'
 import { getLogger } from '@core/logger'
 import { normalizeProxyUrl } from '@core/proxy/aria2-proxy-routing'
@@ -33,6 +35,7 @@ import {
   mediaReopenSchema,
   mediaSelectionActionSchema,
   mediaWaitingItemSchema,
+  subtitleTrackSchema,
 } from '@shared/schemas/media-selection'
 import { hasMediaReplay } from '@shared/types/media-selection-task'
 import type { MediaSettings } from '@shared/types/settings'
@@ -41,6 +44,10 @@ import { getTaskRetryKind } from '@shared/types/task-actions'
 import { z } from 'zod'
 import { MediaDraftPreviews, previewFailure } from './media-draft-previews'
 import type { MediaSelectionRecords } from './media-selection-records'
+import {
+  type createSubtitleDownloader,
+  subtitleFilename,
+} from './subtitle-download'
 import type { ShellYtdlpResolver } from './ytdlp/host-resolver'
 
 const entrySchema = mediaWaitingItemSchema.extend({
@@ -53,6 +60,9 @@ const entrySchema = mediaWaitingItemSchema.extend({
   choice: mediaChoiceSchema.nullable(),
   taskId: z.string().nullable(),
   retryKey: mediaFormatKeySchema.optional(),
+  caption: z
+    .object({ videoName: z.string(), track: subtitleTrackSchema })
+    .optional(),
 })
 export type SelectionEntry = z.infer<typeof entrySchema>
 type Entry = SelectionEntry
@@ -61,7 +71,8 @@ interface Deps {
   records: MediaSelectionRecords
   userDataDir: string
   events?: Pick<EventBus, 'on' | 'off'>
-  tool: Pick<ShellYtdlpResolver, 'inspect' | 'subtitles'>
+  tool: Pick<ShellYtdlpResolver, 'inspect'>
+  downloadSubtitle: ReturnType<typeof createSubtitleDownloader>
   settings: () => MediaSettings
   owner?: () => string
   resumeOwner?: (owner: string, operation: () => Promise<void>) => Promise<void>
@@ -97,6 +108,21 @@ function exactCatalog(catalog: MediaCatalog, key: string, choice: MediaChoice) {
     subtitles,
   }
 }
+function subtitleFailure(error: unknown) {
+  if (
+    error instanceof SegmentDownloadError &&
+    error.reason &&
+    /^(HTTP [1-5]\d\d|aria2 \d{1,3})$/.test(error.reason)
+  )
+    return error.reason
+  if (
+    error instanceof Error &&
+    error.message === 'Subtitle destination already exists'
+  )
+    return 'subtitle-exists'
+  const reason = previewFailure(error)
+  return reason === 'failed' ? 'subtitles' : reason
+}
 function publicItem(entry: Entry, catalogId?: string): MediaWaitingItem {
   const { id, url, deadline, phase, reason, taskId, catalog } = entry
   return {
@@ -106,7 +132,10 @@ function publicItem(entry: Entry, catalogId?: string): MediaWaitingItem {
     phase,
     reason,
     taskId,
-    title: catalog?.title,
+    title:
+      entry.caption && entry.request.type === 'http'
+        ? entry.request.filename
+        : catalog?.title,
     choice: id === catalogId ? entry.choice : undefined,
     catalog: id === catalogId ? catalog : null,
   }
@@ -190,8 +219,10 @@ export class MediaSelectionQueue {
       !this.deps.settings().ytdlpEnabled
     )
       throw new Error('Media retry unavailable')
-    const { request, url, formatKey, subtitles } =
-      await this.deps.records.replay(id, owner)
+    const { request, url, formatKey } = await this.deps.records.replay(
+      id,
+      owner
+    )
     this.deps.validateRoute?.(request.proxy)
     const saveDir = await this.deps.directory(
       previous.saveDir || request.saveDir
@@ -218,7 +249,8 @@ export class MediaSelectionQueue {
       held: true,
       useDefaultWhenReady: true,
       retryKey: formatKey,
-      choice: { height: null, subtitles },
+      // Retrying the video must not recreate independently managed captions.
+      choice: { height: null, subtitles: [] },
     })
     await this.deps.runTaskMutation([id], async () => {
       const current = () =>
@@ -406,15 +438,6 @@ export class MediaSelectionQueue {
         if (entry.useDefaultWhenReady) next = 0
         else if (entry.deadline !== null)
           next = Math.min(next, Math.max(0, entry.deadline - Date.now()))
-      } else if (entry.phase === 'subtitles' && this.work.size < 3) {
-        const task = entry.taskId && this.deps.task(entry.taskId)
-        if (
-          !task ||
-          task.status === TaskStatus.Removed ||
-          task.status === TaskStatus.Completed
-        )
-          next = 0
-        else if (!this.deps.events) next = Math.min(next, 1000)
       } else if (this.work.size < 3) next = 0
     }
     if (!Number.isFinite(next)) return
@@ -460,13 +483,12 @@ export class MediaSelectionQueue {
             this.deps.settings().autoDownloadAfterSelectionTimeout &&
             Date.now() >= e.deadline))
       if (e.phase === 'failed' || (e.phase === 'ready' && !due)) continue
-      if (e.phase === 'subtitles') {
-        const task = e.taskId && this.deps.task(e.taskId)
+      if (e.phase === 'subtitles' && e.taskId) {
+        const task = this.deps.task(e.taskId)
         if (!task || task.status === TaskStatus.Removed) {
           this.remove(e.id)
           continue
         }
-        if (task.status !== TaskStatus.Completed) continue
       }
       if (due)
         this.save({
@@ -504,7 +526,9 @@ export class MediaSelectionQueue {
               reason:
                 entry.phase === 'inspecting'
                   ? previewFailure(error)
-                  : entry.phase,
+                  : entry.phase === 'subtitles'
+                    ? subtitleFailure(error)
+                    : entry.phase,
               deadline: null,
             })
         })
@@ -633,54 +657,81 @@ export class MediaSelectionQueue {
       if (choice.subtitles.length)
         this.save({ ...entry, phase: 'subtitles', taskId: result.taskId })
       else this.remove(entry.id)
-    } else if (entry.phase === 'subtitles' && entry.taskId) {
-      const task = this.deps.task(entry.taskId)
-      if (!task || task.status !== TaskStatus.Completed || !task.finalPath)
-        return
-      const videoPath = task.finalPath
-      const dir = await this.deps.directory(path.dirname(videoPath))
-      const keys = new Set(entry.choice?.subtitles)
-      const tracks = entry.catalog?.subtitles.filter((t) => keys.has(t.key))
-      if (!tracks?.length || tracks.length !== keys.size)
-        throw new Error('Missing subtitle track')
-      for (const track of tracks) {
-        signal.throwIfAborted()
-        const current = this.entries.get(entry.id)
-        if (!current?.choice || current.phase !== 'subtitles') return
-        await this.deps.tool.subtitles(
-          entry.url,
-          req.proxy,
-          path.join(dir, path.basename(videoPath)),
-          [track],
-          signal,
-          (source, target, bytes) =>
-            this.deps.runTaskMutation([task.id], async () => {
-              signal.throwIfAborted()
-              const live = this.deps.task(task.id)
-              if (
-                !live ||
-                live.status !== TaskStatus.Completed ||
-                live.finalPath !== videoPath ||
-                !this.deps.records.has(entry.id)
-              )
-                throw new Error('Subtitle task no longer current')
-              await this.deps.records.publishSubtitle(
-                task.id,
-                source,
-                target,
-                bytes
-              )
+    } else if (entry.phase === 'subtitles') {
+      if (entry.taskId) {
+        const task = this.deps.task(entry.taskId)
+        if (!task?.finalPath) throw new Error('Missing reserved video path')
+        const saveDir = await this.deps.directory(path.dirname(task.finalPath))
+        const videoName = path.basename(task.finalPath)
+        const keys = new Set(entry.choice?.subtitles)
+        const tracks = entry.catalog?.subtitles.filter((track) =>
+          keys.has(track.key)
+        )
+        if (!tracks?.length || tracks.length !== keys.size)
+          throw new Error('Missing subtitle track')
+        const children: Entry[] = []
+        for (const track of tracks) {
+          signal.throwIfAborted()
+          const id = randomUUID()
+          children.push(
+            await this.deps.records.protect({
+              ...entry,
+              id,
+              createdAt: Date.now(),
+              taskId: null,
+              protectedOptions: undefined,
+              caption: { videoName, track },
+              choice: null,
+              catalog: null,
+              retryKey: undefined,
+              request: {
+                type: 'http',
+                requestId: id,
+                uris: [entry.url],
+                saveDir,
+                filename: subtitleFilename(videoName, track),
+                headers: [],
+                proxy: req.proxy,
+              },
             })
+          )
+        }
+        signal.throwIfAborted()
+        if (
+          this.entries.get(entry.id) !== entry ||
+          !this.deps.records.has(entry.id)
         )
-        const remaining = current.choice.subtitles.filter(
-          (key) => key !== track.key
-        )
-        if (remaining.length)
-          this.save({
-            ...current,
-            choice: { ...current.choice, subtitles: remaining },
-          })
+          return
+        if (this.entries.size - 1 + children.length > 1000)
+          throw new Error('Too many pending media selections')
+        this.deps.records.splitSubtitles(entry.id, children)
+        this.entries.delete(entry.id)
+        for (const child of children) this.entries.set(child.id, child)
+        this.deps.changed()
+        return
       }
+      const caption = entry.caption
+      if (!caption) throw new Error('Missing subtitle track')
+      const dir = await this.deps.directory(req.saveDir)
+      signal.throwIfAborted()
+      await this.deps.downloadSubtitle(
+        entry.url,
+        req.proxy,
+        path.join(dir, path.basename(caption.videoName)),
+        caption.track,
+        signal,
+        (source, target, bytes) =>
+          this.deps.runTaskMutation([entry.id], async () => {
+            signal.throwIfAborted()
+            await this.deps.records.publishSubtitle(
+              entry.id,
+              source,
+              target,
+              bytes
+            )
+          }),
+        true
+      )
       this.remove(entry.id)
     }
   }
@@ -854,7 +905,7 @@ export class MediaSelectionQueue {
           this.save({
             ...restored,
             ...(!e.taskId ? { catalog: null } : {}),
-            phase: e.taskId ? 'subtitles' : 'inspecting',
+            phase: e.taskId || e.caption ? 'subtitles' : 'inspecting',
             reason: null,
             held: true,
             useDefaultWhenReady: false,

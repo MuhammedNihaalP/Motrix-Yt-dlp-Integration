@@ -19,11 +19,11 @@ import { proxyToUrl } from '@core/proxy/serializers'
 import { isMediaSiteUrl } from '@shared/lib/media-url'
 import type { MediaCatalog } from '@shared/schemas/media-selection'
 import type { MediaSettings, ProxySettings } from '@shared/types/settings'
-import type { PublishSubtitle } from '../subtitle-files'
 import {
   inspectPage,
   MediaInspectionError,
-  writePageSubtitles,
+  resolvePageSubtitle,
+  type Track,
 } from './page-options'
 import type { QuickJsPaths } from './quickjs-session'
 import type { SpawnLike } from './ytdlp-locator'
@@ -96,14 +96,12 @@ export interface ShellYtdlpResolver {
     onCover?: (url: string, proxy?: string) => void,
     verifySizes?: boolean
   ): Promise<MediaCatalog>
-  subtitles(
+  resolveSubtitle(
     url: string,
     proxy: string | undefined,
-    file: string,
-    tracks: MediaCatalog['subtitles'],
-    signal: AbortSignal,
-    publish: PublishSubtitle
-  ): Promise<void>
+    track: Track,
+    signal: AbortSignal
+  ): ReturnType<typeof resolvePageSubtitle>
   resolve: MediaResolver
   /** List the qualities a URL offers — the grab overlay's picker backend. */
   listFormats: YtdlpFormatLister
@@ -256,15 +254,8 @@ export function createShellYtdlpResolver(
         onCover,
         verifySizes
       ),
-    subtitles: async (url, proxy, file, tracks, signal, publish) =>
-      writePageSubtitles(
-        url,
-        file,
-        tracks,
-        await pageTool(proxy, signal),
-        signal,
-        publish
-      ),
+    resolveSubtitle: async (url, proxy, track, signal) =>
+      resolvePageSubtitle(url, track, await pageTool(proxy, signal), signal),
     resolve: async (...args) => {
       const result = await resolve(...args)
       if (result?.kind !== 'unavailable') return result

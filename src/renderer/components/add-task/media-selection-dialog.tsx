@@ -45,6 +45,19 @@ function useWaiting(catalogId?: string) {
   return { items, error, loaded, refresh }
 }
 const defaultChoice: MediaChoice = { height: null, subtitles: [] }
+function failureLabel(reason: string | null, web: boolean) {
+  if (reason === 'HTTP 429') return 'mediaDownloads.issues.rateLimited'
+  if (reason === 'subtitle-exists')
+    return 'directoryPicker.errors.alreadyExists'
+  if (
+    reason === 'subtitles' ||
+    /^(HTTP [1-5]\d\d|aria2 \d{1,3})$/.test(reason ?? '')
+  )
+    return 'settings.general.downloadFailed'
+  return reason === 'format'
+    ? 'mediaDownloads.unavailable'
+    : mediaFailureMessage(reason, web)
+}
 export function MediaSelectionPanel({
   ids,
   onClose,
@@ -147,17 +160,13 @@ export function MediaSelectionPanel({
           {current?.phase === 'failed' ? (
             <div role="alert" className="space-y-2">
               <p>
-                {t(
-                  current.reason === 'subtitles'
-                    ? 'mediaPicker.subtitleFailed'
-                    : current.reason === 'format'
-                      ? 'mediaDownloads.unavailable'
-                      : mediaFailureMessage(
-                          current.reason,
-                          platform.kind === 'web'
-                        ),
-                  { tool: 'yt-dlp' }
-                )}
+                {t(failureLabel(current.reason, platform.kind === 'web'), {
+                  tool: 'yt-dlp',
+                })}
+                {current.reason &&
+                /^(HTTP [1-5]\d\d|aria2 \d{1,3})$/.test(current.reason)
+                  ? ` (${current.reason})`
+                  : null}
               </p>
               <Button
                 size="sm"

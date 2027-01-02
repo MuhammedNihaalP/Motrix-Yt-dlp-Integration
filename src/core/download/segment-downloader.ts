@@ -91,7 +91,10 @@ export type PollScheduler = (cb: () => void | Promise<void>) => () => void
 // ---------------------------------------------------------------------------
 
 export class SegmentDownloadError extends Error {
-  constructor(index: number, reason?: string) {
+  constructor(
+    index: number,
+    readonly reason?: string
+  ) {
     super(
       `Segment download failed permanently: ${padIndex(index)}${reason ? ` (${reason})` : ''}`
     )
@@ -170,6 +173,7 @@ export class SegmentDownloader {
   private readonly aria2: SegmentAria2
   private readonly tmpDir: string
   private readonly concurrency: number
+  private readonly stopOnRateLimit: boolean
 
   /** Maps a live gid → its Job record. */
   private readonly activeJobs = new Map<string, Job>()
@@ -196,11 +200,13 @@ export class SegmentDownloader {
     aria2: SegmentAria2
     tmpDir: string
     concurrency?: number
+    stopOnRateLimit?: boolean
     pollScheduler?: PollScheduler
   }) {
     this.aria2 = deps.aria2
     this.tmpDir = deps.tmpDir
     this.concurrency = deps.concurrency ?? 16
+    this.stopOnRateLimit = deps.stopOnRateLimit ?? false
     this.pollScheduler = deps.pollScheduler ?? realPollScheduler
   }
 
@@ -503,6 +509,10 @@ export class SegmentDownloader {
             const reason = await this.aria2
               .failureReason?.(gid)
               .catch(() => undefined)
+            if (this.stopOnRateLimit && reason === 'HTTP 429') {
+              job.retriesLeft = 0
+              job.firstFailure = reason
+            }
             job.firstFailure ??= reason
             await this.purgeResult(gid)
             this.settlingGids.delete(gid)
@@ -633,7 +643,7 @@ export class SegmentDownloader {
                 dir: this.tmpDir,
                 out: path.basename(job.outPath),
                 header: partHeaders.length > 0 ? partHeaders : undefined,
-                'max-tries': MAX_TRIES,
+                'max-tries': this.stopOnRateLimit ? 1 : MAX_TRIES,
                 'retry-wait': RETRY_WAIT,
               })
             } catch (err) {

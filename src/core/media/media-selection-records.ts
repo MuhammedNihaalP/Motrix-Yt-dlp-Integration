@@ -1,7 +1,9 @@
+import path from 'node:path'
 import type { SecretStore } from '@core/plugin/capabilities/secret-store'
 import type { MotrixDatabase } from '@core/session/motrix-database'
 import { taskPersistenceGraph } from '@core/session/session-manager'
 import { admitTaskCreateRequest } from '@core/task/source-admission'
+import { applyCompletedTaskAfterRename } from '@core/task/task-instance'
 import type { TaskManager } from '@core/task/task-manager'
 import { taskCreateRequestSchema } from '@shared/schemas/add-task'
 import { mediaReopenSchema } from '@shared/schemas/media-selection'
@@ -20,7 +22,7 @@ import {
 } from '@shared/types/task'
 import { z } from 'zod'
 import type { SelectionEntry } from './media-selection-queue'
-import { publishSubtitleFile } from './subtitle-files'
+import { matchesSubtitleFile, publishSubtitleFile } from './subtitle-files'
 
 /** A normal task graph and its private draft commit together. Renderer task
  * snapshots contain only the phase marker, never proxy headers or captions. */
@@ -144,13 +146,62 @@ export class MediaSelectionRecords {
         .all() as { selection_json: string }[]
     ).map((r) => JSON.parse(r.selection_json) as unknown)
   }
-  publishSubtitle(
+  async publishSubtitle(
     taskId: string,
     source: string,
     target: string,
     bytes: Buffer
   ) {
-    return publishSubtitleFile(this.db.database, taskId, source, target, bytes)
+    const prior = this.tasks.getById(taskId)
+    if (
+      !prior ||
+      mediaSelectionPhase(prior) !== 'subtitles' ||
+      !this.has(taskId) ||
+      target !== path.join(prior.saveDir, prior.name)
+    )
+      throw new Error('Subtitle task no longer current')
+    await publishSubtitleFile(this.db.database, taskId, source, target, bytes)
+    // An identical pre-existing file may belong to someone else. Only a
+    // matching claim (including one recovered after a crash) grants ownership.
+    const file = this.db
+      .listSubtitleFiles(taskId)
+      .find((f) => f.path === target)
+    if (!file || !(await matchesSubtitleFile(file)))
+      throw new Error('Subtitle destination already exists')
+    const now = Date.now()
+    const progress = {
+      progress: 1,
+      totalBytes: bytes.length,
+      downloadedBytes: bytes.length,
+      updatedAt: now,
+    }
+    const completed: DownloadTask = {
+      ...prior,
+      ...progress,
+      fileCount: 1,
+      sizeWhenDone: bytes.length,
+      filename: prior.name,
+      finalName: prior.name,
+      finalPath: target,
+      instances: prior.instances.map((instance) => ({
+        ...instance,
+        ...progress,
+        payload: {},
+      })),
+    }
+    applyCompletedTaskAfterRename(completed, target, now)
+    this.db.database.transaction(() => {
+      this.db.saveTaskWithInstances(taskPersistenceGraph(completed, now, null))
+      // The file is now a primary output, not a video-owned sidecar.
+      this.db.database
+        .prepare('DELETE FROM media_subtitle_files WHERE task_id=?')
+        .run(taskId)
+      this.db.database
+        .prepare('DELETE FROM media_selections WHERE id=?')
+        .run(taskId)
+    })()
+    this.tasks.set(taskId, completed)
+    this.publish()
   }
   admittedTask(id: string) {
     return this.tasks
@@ -162,7 +213,41 @@ export class MediaSelectionRecords {
       .prepare('SELECT 1 FROM media_selections WHERE id=?')
       .get(id)
   }
+  // Replace the video journal and create all child rows atomically. Announce
+  // them only after commit, so restart cannot duplicate a partial batch.
+  splitSubtitles(parent: string, children: SelectionEntry[]) {
+    const rows: DownloadTask[] = []
+    this.db.database.transaction(() => {
+      if (!this.has(parent)) throw new Error('Missing media selection')
+      for (const child of children) {
+        if (
+          !child.caption ||
+          this.db.getTask(child.id) ||
+          !this.persist(child, rows)
+        )
+          throw new Error('Could not create subtitle task')
+      }
+      this.db.database
+        .prepare('DELETE FROM media_selections WHERE id=?')
+        .run(parent)
+    })()
+    for (const row of rows) this.tasks.set(row.id, row)
+    this.publish()
+  }
   save(entry: SelectionEntry, retry?: DownloadTask) {
+    const rows: DownloadTask[] = []
+    const saved = this.persist(entry, rows, retry)
+    if (rows.length) {
+      this.tasks.set(rows[0].id, rows[0])
+      this.publish()
+    }
+    return saved
+  }
+  private persist(
+    entry: SelectionEntry,
+    rows: DownloadTask[],
+    retry?: DownloadTask
+  ) {
     const request = entry.request
     if (
       request.type === 'http' &&
@@ -198,7 +283,7 @@ export class MediaSelectionRecords {
     )
       throw new Error('Media task ID is already in use')
     const phase = entry.phase
-    const needsRow = !entry.taskId && !owned && phase !== 'subtitles'
+    const needsRow = !entry.taskId && !owned
     if (!existing && entry.taskId) return false
     if (owned && !entry.taskId && !this.has(entry.id)) return false
     const now = Date.now()
@@ -207,9 +292,11 @@ export class MediaSelectionRecords {
       entry.catalog?.title ||
       new URL(entry.url).hostname
     const status =
-      phase === 'inspecting' || phase === 'starting'
-        ? TaskStatus.FetchingMetadata
-        : TaskStatus.MetadataReady
+      phase === 'subtitles'
+        ? TaskStatus.Downloading
+        : phase === 'inspecting' || phase === 'starting'
+          ? TaskStatus.FetchingMetadata
+          : TaskStatus.MetadataReady
     const row =
       needsRow && (!pending || pending !== phase || prior.name !== title)
         ? makeDownloadTask({
@@ -264,10 +351,7 @@ export class MediaSelectionRecords {
         )
         .run(entry.id, parent, JSON.stringify(stored))
     })()
-    if (row) {
-      this.tasks.set(parent, row)
-      this.publish()
-    }
+    if (row) rows.push(row)
     return true
   }
   remove(id: string) {
