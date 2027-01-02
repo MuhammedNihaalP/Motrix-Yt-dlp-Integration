@@ -47,11 +47,30 @@ export function getDownloadProgress(task: DownloadTask): number | null {
     : finiteProgress(task.progress)
 }
 
+/** Show transferred bytes, not the fraction of equally weighted parts. */
+export function getDisplayDownloadProgress(task: DownloadTask): number | null {
+  if (
+    !isMediaTask(task) ||
+    task.status === TaskStatus.Completed ||
+    task.status === TaskStatus.Seeding
+  )
+    return getDownloadProgress(task)
+  const download = task.mediaProgress?.download
+  if (download && download.completedParts === download.totalParts) return 1
+  if (
+    !download?.totalBytes ||
+    !Number.isFinite(download.totalBytes) ||
+    download.totalBytes < 0
+  )
+    return null
+  return segmentFraction(task.downloadedBytes, download.totalBytes, false)
+}
+
 export function getStageProgress(task: DownloadTask): number | null {
   if (!isMediaTask(task) || !getMediaPhaseLabel(task))
-    return getDownloadProgress(task)
+    return getDisplayDownloadProgress(task)
   const media = task.mediaProgress
-  if (media?.phase === 'downloading') return media.download.progress
+  if (media?.phase === 'downloading') return getDisplayDownloadProgress(task)
   if (media?.phase === 'muxing') return media.muxProgress
   return null
 }
@@ -105,7 +124,7 @@ export function getProgressSortValue(task: DownloadTask): number | null {
       media.phase === 'muxing'
         ? media.muxProgress
         : media.phase === 'downloading'
-          ? media.download.progress
+          ? getDisplayDownloadProgress(task)
           : null
     return PHASE_ORDER[media.phase] * 2 + (progress ?? 0)
   }

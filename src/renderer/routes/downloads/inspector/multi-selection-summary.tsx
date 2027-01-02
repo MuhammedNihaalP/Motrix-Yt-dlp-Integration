@@ -2,7 +2,7 @@ import { useByteFormat } from '@renderer/hooks/use-byte-format'
 import { formatDurationHMS, formatProgressPercent } from '@renderer/lib/format'
 import { type DownloadTask, TaskStatus } from '@shared/types/task'
 import {
-  getDownloadProgress,
+  getDisplayDownloadProgress,
   getOutputSize,
   isMediaProcessing,
   isMediaTask,
@@ -55,7 +55,7 @@ export function MultiSelectionSummary({
       : sizes.reduce<number>((s, x) => s + (x ?? 0), 0)
     const hasMedia = tasks.some(isMediaTask)
     const processing = tasks.filter(isMediaProcessing).length
-    const progress = tasks.map(getDownloadProgress)
+    const progress = tasks.map(getDisplayDownloadProgress)
     const downloaded = tasks.reduce((s, x) => s + x.downloadedBytes, 0)
     const avgProgress = progress.includes(null)
       ? null

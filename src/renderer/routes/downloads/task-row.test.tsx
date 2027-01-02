@@ -109,6 +109,7 @@ describe('TaskRow', () => {
     const task = fake({
       kind: TaskKind.Mux,
       mediaProgress: media,
+      downloadedBytes: 28_373_031,
       sizeWhenDone: 0,
     })
     const row = (overrides: Partial<DownloadTask> = {}) => (
@@ -116,7 +117,7 @@ describe('TaskRow', () => {
     )
     const { rerender } = render(row())
     expect(screen.getByText('283.73 MB')).toBeInTheDocument()
-    expect(screen.getByText('76.1%')).toBeInTheDocument()
+    expect(screen.getByText('10.0%')).toBeInTheDocument()
     expect(screen.getAllByText('Downloading', { exact: true })).toHaveLength(1)
     rerender(row({ status: TaskStatus.Paused }))
     expect(screen.getByText('283.73 MB')).toBeInTheDocument()
@@ -167,13 +168,10 @@ describe('TaskRow', () => {
         ]}
       />
     )
-    expect(screen.getByText('Downloading 0.1%')).toBeInTheDocument()
+    expect(screen.getByText('Downloading —')).toBeInTheDocument()
     const bar = () => screen.getByRole('progressbar')
     expect(bar().querySelector('.bg-blue-500')).not.toBeNull()
-    expect(screen.getByRole('progressbar')).toHaveAttribute(
-      'aria-valuenow',
-      '0.1'
-    )
+    expect(bar()).not.toHaveAttribute('aria-valuenow')
     rerender(
       <TaskRow
         task={{

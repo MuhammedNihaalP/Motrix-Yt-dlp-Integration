@@ -5,6 +5,7 @@ import { makeMediaProgress } from '@test-utils/media-progress'
 import { makeDownloadTask } from '@test-utils/task'
 import { describe, expect, it } from 'vitest'
 import {
+  getDisplayDownloadProgress,
   getDownloadProgress,
   getMediaPhaseLabel,
   getOutputSize,
@@ -16,6 +17,41 @@ import {
 } from './media-progress'
 
 describe('media progress projections', () => {
+  it.each([TaskKind.Mux, TaskKind.Hls])(
+    'displays %s transfer bytes independently of part progress',
+    (kind) => {
+      const task = makeDownloadTask({
+        kind,
+        status: TaskStatus.Downloading,
+        downloadedBytes: 28,
+        mediaProgress: makeMediaProgress({
+          phase: 'downloading',
+          download: {
+            progress: 0.5,
+            completedParts: 1,
+            totalParts: 2,
+            totalBytes: 788,
+          },
+        }),
+      })
+      expect(getDownloadProgress(task)).toBe(0.5)
+      expect(getStageProgress(task)).toBe(28 / 788)
+      expect(getProgressSortValue(task)).toBe(2 + 28 / 788)
+      expect(
+        getDisplayDownloadProgress({ ...task, status: TaskStatus.Paused })
+      ).toBe(28 / 788)
+      expect(getStageProgress({ ...task, downloadedBytes: 800 })).toBeLessThan(
+        1
+      )
+      for (const totalBytes of [null, 0]) {
+        const mediaProgress = makeMediaProgress({
+          phase: 'downloading',
+          download: { ...task.mediaProgress!.download, totalBytes },
+        })
+        expect(getStageProgress({ ...task, mediaProgress })).toBeNull()
+      }
+    }
+  )
   it('never rounds incomplete work to 100%', () => {
     expect(segmentFraction(100, 100, false)).toBeLessThan(1)
     expect(mediaProgressPercent(0.99999999)).toBe(99.9)

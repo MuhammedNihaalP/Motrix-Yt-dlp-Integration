@@ -16,7 +16,7 @@ import type { DownloadTask } from '@shared/types/task'
 import { TaskStatus } from '@shared/types/task'
 import { canOfferRetry, canPause, canResume } from '@shared/types/task-actions'
 import {
-  getDownloadProgress,
+  getDisplayDownloadProgress,
   getMediaPhaseLabel,
   getOutputSize,
   getStageProgress,
@@ -258,7 +258,7 @@ function TaskRow({
         }
         break
       case TaskStatus.Paused: {
-        const progress = getDownloadProgress(task)
+        const progress = getDisplayDownloadProgress(task)
         const percent =
           progress === null
             ? null

@@ -22,7 +22,7 @@ import type { DownloadTask } from '@shared/types/task'
 import { TaskStatus, TaskType } from '@shared/types/task'
 import { canOfferRetry } from '@shared/types/task-actions'
 import {
-  getDownloadProgress,
+  getDisplayDownloadProgress,
   getOutputSize,
   getTransferMetrics,
   isMediaTask,
@@ -166,7 +166,7 @@ export function OverviewTab({
 
   const { t, i18n } = useTranslation()
   const media = isMediaTask(task)
-  const progress = getDownloadProgress(task)
+  const progress = getDisplayDownloadProgress(task)
   const outputSize = getOutputSize(task)
   const transfer = getTransferMetrics(task)
   const eta = getTaskEta(task)
