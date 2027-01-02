@@ -451,6 +451,7 @@ export function MediaParsePage() {
   }
   return (
     <PanelShell
+      contentClassName={ready && formats?.length ? 'flex-initial' : undefined}
       title={
         <div className="flex min-w-0 items-center gap-2">
           <h1 className={cn(PANEL_TITLE_CLASS, 'shrink-0')}>
