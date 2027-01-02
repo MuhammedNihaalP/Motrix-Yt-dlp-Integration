@@ -2,7 +2,7 @@ import type { MediaFormat } from '@shared/schemas/media-format'
 
 const containers = {
   video: ['mp4', 'webm'],
-  audio: ['m4a', 'webm'],
+  audio: ['m4a', 'webm', 'mp3'],
 } as const
 
 type Kind = MediaFormat['kind']
@@ -72,7 +72,12 @@ export function nextFormatView(
   allowAll: boolean
 ): FormatView | undefined {
   const cycle: FormatView[] = containers[kind].filter((ext) => sources.has(ext))
-  if (!cycle.length && kind === 'audio') cycle.push('recommended')
+  if (
+    kind === 'audio' &&
+    (!cycle.length ||
+      (cycle.length === 1 && cycle[0] === 'mp3' && sources.size > 1))
+  )
+    cycle.unshift('recommended')
   if (!cycle.length || (cycle.length === 1 && !allowAll)) return
   if (allowAll) cycle.push('all')
   const index = cycle.findIndex((view) => view === (active ?? 'recommended'))

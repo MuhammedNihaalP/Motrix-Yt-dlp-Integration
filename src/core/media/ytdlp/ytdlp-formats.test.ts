@@ -404,10 +404,11 @@ describe('exact page format selection', () => {
       },
       { kind: 'audio', audioCodec: 'opus', bitrate: 160 },
       { kind: 'audio', ext: 'm4a', bitrate: 128, language: 'en', size: 300 },
+      { kind: 'audio', ext: 'mp3', language: 'en', requiresFfmpeg: true },
     ])
     expect(rows[1].size).toBeUndefined()
     expect(rows[3].size).toBeUndefined()
-    expect(new Set(rows.map((row) => row.key)).size).toBe(5)
+    expect(new Set(rows.map((row) => row.key)).size).toBe(6)
     expect(JSON.stringify(rows)).not.toMatch(
       /https:|expired|Referer|video-137|sound-140/
     )
@@ -473,7 +474,7 @@ describe('exact page format selection', () => {
           headers: expect.objectContaining({ Range: 'bytes=0-0' }),
         })
       )
-      expect(formats?.map((row) => row.size)).toEqual([1320, 320])
+      expect(formats?.map((row) => row.size)).toEqual([1320, 320, 320])
     } finally {
       request.mockRestore()
     }
@@ -495,7 +496,11 @@ describe('exact page format selection', () => {
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const { formats } = await verify([visual, directAudio])
-        expect(formats?.map((row) => row.size)).toEqual([undefined, undefined])
+        expect(formats?.map((row) => row.size)).toEqual([
+          undefined,
+          undefined,
+          undefined,
+        ])
       }
       const unknown = await inspect([
         { ...full, filesize: undefined, abr: 128 },
@@ -649,7 +654,10 @@ describe('exact page format selection', () => {
       visual,
       { ...sound, http_headers: { 'X-Token': 'private' } },
     ])
-    expect(rows.map((row) => row.kind)).toEqual(['audio'])
+    expect(rows.map((row) => [row.kind, row.ext])).toEqual([
+      ['audio', 'm4a'],
+      ['audio', 'mp3'],
+    ])
     expect(JSON.stringify(rows)).not.toContain('private')
   })
 
@@ -701,6 +709,48 @@ describe('exact page format selection', () => {
       spawnImpl: spawnResult(raw).spawn,
     })
   }
+
+  it('binds MP3 to the best audio per language and converts the fresh source through the existing pipeline', async () => {
+    const fr = { ...sound, format_id: 'french', language: 'fr' }
+    const formats = [sound, opus, fr]
+    const rows = await inspect(formats)
+    const outputs = rows.filter((row) => row.ext === 'mp3')
+    expect(outputs.map((row) => row.language)).toEqual(['en', 'fr'])
+    const key = outputs[0].key
+    expect((await inspect(formats, false)).some((row) => row.key === key)).toBe(
+      false
+    )
+    expect((await resolveExact(formats, key, false)).status).toBe('unsupported')
+    expect((await resolveExact([sound, fr], key)).status).toBe('unsupported')
+    const url = 'https://cdn.example/fresh.webm'
+    const result = await resolveExact([fr, sound, { ...opus, url }], key)
+    if (result.status !== 'resolved' || result.resolution.kind !== 'segments')
+      throw new Error('Missing MP3 plan')
+    const submit = vi.fn().mockResolvedValue({ taskId: 'job' })
+    const assertFfmpegAvailable = vi.fn().mockResolvedValue(undefined)
+    await new MuxPipeline({
+      coordinator: { submit },
+      assertFfmpegAvailable,
+    }).dispatch({
+      ...result.resolution,
+      taskId: 'job',
+      saveDir: '/files',
+      finalName: 'Movie',
+      sourceMeta: null,
+      sanitizedHeaders: {},
+    })
+    expect(assertFfmpegAvailable).toHaveBeenCalledOnce()
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        extractAudio: true,
+        finalName: 'Movie.mp3',
+        audio: undefined,
+        video: expect.objectContaining({ segments: [{ index: 0, url }] }),
+      })
+    )
+    const native = { ...sound, ext: 'mp3', acodec: 'mp3' }
+    expect(await inspect([native])).toEqual(await inspect([native], false))
+  })
 
   it('offers expressly silent sources but never strips audio when muxing is unavailable', async () => {
     const [only] = await inspect([visual], false)
@@ -800,8 +850,9 @@ describe('exact page format selection', () => {
       [1, 'video'],
       [3, 'video'],
       [3, 'audio'],
+      [3, 'audio'],
     ])
-    expect(new Set(formats.map((row) => row.key)).size).toBe(3)
+    expect(new Set(formats.map((row) => row.key)).size).toBe(4)
     expect(JSON.stringify(formats)).not.toMatch(/https:|Referer/)
     const key = formats[1].key
     await expect(selectOutput(playlist, key)).resolves.toMatchObject({
@@ -891,7 +942,7 @@ describe('exact page format selection', () => {
       formats: [full, first, visual, sound],
     })
     expect(result.heights).toEqual([1080, 720])
-    expect(result.formats).toHaveLength(4)
+    expect(result.formats).toHaveLength(5)
     const simple = compactMediaFormats(result)
     expect(simple).toMatchObject([
       { height: 1080 },
@@ -1185,6 +1236,7 @@ describe('exact page format selection', () => {
     expect(rows).toMatchObject([
       { kind: 'video', ext: 'mp4', requiresFfmpeg: true },
       { kind: 'audio', ext: 'm4a', requiresFfmpeg: true },
+      { kind: 'audio', ext: 'mp3', requiresFfmpeg: true },
     ])
     expect(JSON.stringify(rows)).not.toMatch(/token|https:|Referer/)
     const fresh = {

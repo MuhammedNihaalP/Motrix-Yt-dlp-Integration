@@ -30,6 +30,7 @@ import { type FormatView, formatRows, nextFormatView } from './format-views'
 import { useMediaPage } from './store'
 
 function quality(row: MediaFormat) {
+  if (row.ext === 'mp3' && row.requiresFfmpeg) return 'FFmpeg → MP3'
   if (row.kind === 'audio')
     return row.bitrate ? `${Math.round(row.bitrate)} kbps` : '—'
   return row.height ? `${row.height}p` : '—'
@@ -296,7 +297,7 @@ export function FormatList({
   const { id: activeTab, sources, view, rows: shown } = current
   const primary = activeTab === 'audio' ? 'm4a' : 'mp4'
   const first = shown.find((row) =>
-    [primary, 'webm'].includes(row.sourceExt ?? row.ext)
+    [primary, 'webm', 'mp3'].includes(row.sourceExt ?? row.ext)
   )
   const active =
     view === 'recommended' ? (first?.sourceExt ?? first?.ext) : view
@@ -320,12 +321,15 @@ export function FormatList({
       className="inline-flex shrink-0 items-center gap-1 rounded bg-foreground/10 p-0.5 normal-case hover:bg-foreground/15 hover:text-foreground focus-visible:ring-1 active:bg-foreground/20 dark:active:bg-foreground/8"
       onClick={() => {
         setExpanded({ ...expanded, [activeTab]: next === 'all' })
-        if (next === 'all' || next === 'recommended') return
+        if (next === 'all') return
         const keep = new Set(
           formats
             .filter(
               (row) =>
-                row.kind !== activeTab || (row.sourceExt ?? row.ext) === next
+                row.kind !== activeTab ||
+                (next === 'recommended'
+                  ? row.ext !== 'mp3'
+                  : (row.sourceExt ?? row.ext) === next)
             )
             .map((row) => row.key)
         )

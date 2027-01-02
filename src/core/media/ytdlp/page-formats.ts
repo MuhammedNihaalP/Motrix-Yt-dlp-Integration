@@ -13,7 +13,7 @@ export interface PageFormatPlan {
   format: MediaFormat
   entryDuration?: number
   streams: PageStream[]
-  container?: 'mp4' | 'mkv' | 'm4a' | 'webm'
+  container?: 'mp3' | 'mp4' | 'mkv' | 'm4a' | 'webm'
 }
 
 /** Copy compatible tracks without transcoding. Mixed pairs use Matroska. */
@@ -70,6 +70,43 @@ function sameHeaders(
  * page and the exact tracks, never the expiring URLs or a yt-dlp selector.
  */
 export function pageFormatPlans(
+  raw: unknown,
+  pageUrl: string,
+  mux: boolean
+): PageFormatPlan[] {
+  const plans = sourcePlans(raw, pageUrl, mux)
+  if (!mux) return plans
+
+  // Native choices come first in bitrate order. Append at most one conversion
+  // per entry and language, without displacing any original format.
+  const group = ({ format }: PageFormatPlan) =>
+    JSON.stringify([format.entry?.index, format.language?.toLowerCase()])
+  const sounds = plans.filter((p) => p.format.kind === 'audio')
+  const seen = new Set(sounds.filter((p) => p.format.ext === 'mp3').map(group))
+  for (const source of sounds) {
+    if (plans.length >= MAX_MEDIA_FORMATS) break
+    const id = group(source)
+    if (seen.has(id)) continue
+    seen.add(id)
+    const { key, entry, language } = source.format
+    plans.push({
+      ...source,
+      container: 'mp3',
+      format: {
+        key: createHash('sha256').update(`mp3:${key}`).digest('hex'),
+        entry,
+        language,
+        kind: 'audio',
+        ext: 'mp3',
+        audioCodec: 'mp3',
+        requiresFfmpeg: true,
+      },
+    })
+  }
+  return plans
+}
+
+function sourcePlans(
   raw: unknown,
   pageUrl: string,
   mux: boolean

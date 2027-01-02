@@ -804,6 +804,32 @@ it('groups by height and preserves exact selections across source filters', asyn
   ).toEqual([webm.key])
 })
 
+it('offers MP3 conversion explicitly and submits the exact conversion key', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  const mp3 = {
+    key: 'e'.repeat(64),
+    kind: 'audio',
+    ext: 'mp3',
+    audioCodec: 'mp3',
+    requiresFfmpeg: true,
+    language: 'de',
+  }
+  invoke.mockResolvedValueOnce({ ...catalog, formats: [video, audio, mp3] })
+  await inspect()
+  await screen.findByRole('tab', { name: /Audio/ })
+  await switchFormatTab(/Audio/)
+  expect(screen.queryByText('FFmpeg → MP3')).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Next: MP3' }))
+  fireEvent.click(screen.getByText('FFmpeg → MP3'))
+  expect(useMediaPage.getState().selected).toEqual([mp3.key])
+  fireEvent.click(screen.getByRole('button', { name: 'Download now' }))
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce())
+  expect(submit.mock.calls[0][0].requests).toMatchObject([
+    { mediaFormatKey: mp3.key },
+  ])
+})
+
 it('groups audio by language and switches formats independently of video', async () => {
   mount()
   await screen.findByRole('textbox', { name: 'Page URL' })

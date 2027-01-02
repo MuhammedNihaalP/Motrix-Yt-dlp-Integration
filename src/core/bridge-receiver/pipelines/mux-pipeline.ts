@@ -56,7 +56,10 @@ export class MuxPipeline {
   }
 
   async dispatch(adapted: MediaTransfer): Promise<{ taskId: string }> {
+    const extractAudio =
+      adapted.kind === 'segments' && adapted.container === 'mp3'
     if (
+      extractAudio ||
       adapted.kind !== 'segments' ||
       adapted.audio ||
       !adapted.video.httpChunks
@@ -65,6 +68,7 @@ export class MuxPipeline {
     const job: MediaJob = {
       taskId: adapted.taskId,
       kind: adapted.kind === 'mux' ? 'mux' : adapted.transport,
+      ...(extractAudio ? { extractAudio: true } : {}),
       ...(adapted.createdAt !== undefined
         ? { createdAt: adapted.createdAt }
         : {}),

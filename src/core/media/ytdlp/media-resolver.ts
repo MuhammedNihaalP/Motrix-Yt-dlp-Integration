@@ -48,7 +48,7 @@ export interface SegmentedResolution {
   video: SegmentPlan
   audio?: SegmentPlan
   headers?: Record<string, string>
-  container: 'mp4' | 'mkv' | 'm4a' | 'webm'
+  container: 'mp4' | 'mkv' | 'm4a' | 'webm' | 'mp3'
   title: string
   durationSec?: number
 }
