@@ -23,17 +23,21 @@ export function MediaCover({
   src,
   loading,
   duration,
+  hideUnavailable = false,
 }: {
   className?: string
   src?: string
   loading: boolean
   duration?: number
+  hideUnavailable?: boolean
 }) {
   const [result, setResult] = useState<{ src: string; ok: boolean } | null>(
     null
   )
   const settled = Boolean(src && result?.src === src)
   const shimmer = src ? !settled : loading
+  const unavailable = !shimmer && (!src || !result?.ok)
+  if (hideUnavailable && unavailable) return null
   return (
     <div
       data-slot="media-cover"
@@ -43,7 +47,7 @@ export function MediaCover({
         className
       )}
     >
-      {!shimmer && (!src || !result?.ok) && (
+      {unavailable && (
         <div className="grid size-full place-items-center text-muted-foreground">
           <VideoIcon className="size-6" aria-hidden />
         </div>

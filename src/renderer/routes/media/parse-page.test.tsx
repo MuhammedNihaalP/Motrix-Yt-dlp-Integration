@@ -168,6 +168,26 @@ async function inspect() {
   fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
   return box
 }
+it('reclaims the cover space when the thumbnail request returns no image', async () => {
+  const pending = Promise.withResolvers<unknown>()
+  const original = invoke.getMockImplementation()!
+  invoke.mockImplementation(async (key, ...args) =>
+    key === Commands.MediaPreview &&
+    (args[0] as { action: string }).action === 'cover'
+      ? pending.promise
+      : original(key, ...args)
+  )
+  const view = mount()
+  await inspect()
+  expect(await screen.findByText('Movie')).toBeVisible()
+  const slot = () => view.container.querySelector('[data-slot="media-cover"]')
+  expect(slot()).toHaveAttribute('data-loading')
+  await act(async () => pending.resolve(null))
+  expect(slot()).toBeNull()
+  expect(screen.getByText('Movie')).toBeVisible()
+  expect(screen.getByText('720p')).toBeVisible()
+})
+
 it('keeps choices across navigation and hands off exact formats for confirmation without creating tasks', async () => {
   const view = mount()
   await inspect()

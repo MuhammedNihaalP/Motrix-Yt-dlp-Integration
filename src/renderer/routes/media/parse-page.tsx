@@ -254,6 +254,7 @@ function MediaSummary({
         key={url}
         src={catalog.cover}
         loading={loadingCover}
+        hideUnavailable
         className="w-24 sm:w-32 [@media(max-height:560px)]:max-w-20"
       />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1 @lg/media:flex-row @lg/media:items-center @lg/media:gap-3">
