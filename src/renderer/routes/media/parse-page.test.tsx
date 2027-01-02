@@ -602,6 +602,47 @@ it('takes a single dropped page link, discards stale formats and leaves file dro
   expect(submit).not.toHaveBeenCalled()
 })
 
+async function switchFormatTab(name: RegExp) {
+  // The newly mounted scroll area measures its scrollbar in a microtask.
+  await act(async () => {
+    fireEvent.click(screen.getByRole('tab', { name }))
+  })
+}
+
+it('shows Size only when the current view has a known size', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  const webm = {
+    ...video,
+    fps: 30,
+    key: 'c'.repeat(64),
+    ext: 'webm',
+    size: 1024,
+  }
+  const hd = {
+    ...video,
+    fps: 30,
+    key: 'd'.repeat(64),
+    ext: 'webm',
+    height: 1080,
+  }
+  invoke.mockResolvedValueOnce({
+    ...catalog,
+    formats: [{ ...video, height: 1440, fps: 60 }, webm, hd, audio],
+  })
+  await inspect()
+  fireEvent.click(await screen.findByRole('button', { name: 'Next: WebM' }))
+  expect(screen.getByText('Size')).toBeVisible()
+  expect(screen.getByText('—')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Next: MP4' }))
+  expect(screen.queryByText('Size')).toBeNull()
+  expect(screen.queryByText('—')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Next: WebM' }))
+  expect(screen.getByText('Size')).toBeVisible()
+  await switchFormatTab(/Audio/)
+  expect(screen.queryByText('Size')).toBeNull()
+})
+
 it('groups by height and preserves exact selections across source filters', async () => {
   mount()
   await screen.findByRole('textbox', { name: 'Page URL' })
@@ -673,7 +714,7 @@ it('groups audio by language and switches formats independently of video', async
   })
   await inspect()
   fireEvent.click(await screen.findByText('720p'))
-  fireEvent.click(screen.getByRole('tab', { name: /Audio/ }))
+  await switchFormatTab(/Audio/)
   expect(screen.getAllByRole('checkbox')).toHaveLength(2)
   expect(screen.queryByText('120 kbps')).toBeNull()
   const next = (name: string) =>
@@ -685,9 +726,9 @@ it('groups audio by language and switches formats independently of video', async
   next('All formats')
   expect(screen.getAllByRole('checkbox')).toHaveLength(3)
   expect(useMediaPage.getState().selected).toEqual([video.key, webm.key])
-  fireEvent.click(screen.getByRole('tab', { name: /Video/ }))
+  await switchFormatTab(/Video/)
   expect(screen.queryByText('(All)')).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: /Audio/ }))
+  await switchFormatTab(/Audio/)
   next('M4A')
   expect(screen.getAllByRole('checkbox')).toHaveLength(2)
   expect(useMediaPage.getState().selected).toEqual([video.key])

@@ -67,9 +67,6 @@ function toggle(row: MediaFormat) {
   })
 }
 
-const grid =
-  'grid grid-cols-[1.25rem_minmax(2.75rem,1fr)_minmax(4rem,1fr)_minmax(6rem,1.25fr)] items-center gap-x-2 ps-2 pe-4 @lg:grid-cols-[1.25rem_minmax(4rem,1fr)_minmax(5rem,1fr)_minmax(5rem,1.5fr)_minmax(4rem,1fr)_minmax(5rem,1fr)] @lg:ps-3 @lg:pe-5'
-
 function FormatRows({
   kind,
   rows,
@@ -84,6 +81,13 @@ function FormatRows({
   const selected = useMediaPage((s) => s.selected)
   const busy = useMediaPage((s) => s.submitting)
   const video = kind === 'video'
+  const showSize = rows.some((row) => row.size)
+  const grid = cn(
+    'grid items-center gap-x-2 ps-2 pe-4 @lg:ps-3 @lg:pe-5',
+    showSize
+      ? 'grid-cols-[1.25rem_minmax(2.75rem,1fr)_minmax(4rem,1fr)_minmax(6rem,1.25fr)] @lg:grid-cols-[1.25rem_minmax(4rem,1fr)_minmax(5rem,1fr)_minmax(5rem,1.5fr)_minmax(4rem,1fr)_minmax(5rem,1fr)]'
+      : 'grid-cols-[1.25rem_minmax(2.75rem,1fr)_minmax(4rem,1fr)] @lg:grid-cols-[1.25rem_minmax(4rem,1fr)_minmax(5rem,1fr)_minmax(5rem,1.5fr)_minmax(4rem,1fr)]'
+  )
   return (
     <ScrollArea className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border">
       <ScrollAreaViewport className="h-auto min-h-0 flex-auto overscroll-contain [scroll-padding-top:2.5rem]">
@@ -108,7 +112,9 @@ function FormatRows({
             <span className="hidden @lg:block">
               {t(video ? 'mediaDownloads.fps' : 'settings.appearance.language')}
             </span>
-            <span className="text-end">{t('mediaDownloads.size')}</span>
+            {showSize && (
+              <span className="text-end">{t('mediaDownloads.size')}</span>
+            )}
           </div>
           {rows.map((row, index) => {
             const checked = selected.includes(row.key)
@@ -182,7 +188,7 @@ function FormatRows({
                     exact,
                     detail,
                     description,
-                    size,
+                    showSize && size,
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -203,15 +209,19 @@ function FormatRows({
                 <span className="hidden truncate @lg:block">
                   {detail || '—'}
                 </span>
-                <span
-                  title={
-                    row.approximate ? t('mediaDownloads.estimated') : undefined
-                  }
-                  className="truncate text-end"
-                >
-                  {size}
-                </span>
-                <span className="col-span-3 col-start-2 text-muted-foreground @lg:hidden">
+                {showSize && (
+                  <span
+                    title={
+                      row.approximate
+                        ? t('mediaDownloads.estimated')
+                        : undefined
+                    }
+                    className="truncate text-end"
+                  >
+                    {size}
+                  </span>
+                )}
+                <span className="col-start-2 col-end-full text-muted-foreground @lg:hidden">
                   {[codec, detail, description].filter(Boolean).join(' · ')}
                 </span>
               </label>
