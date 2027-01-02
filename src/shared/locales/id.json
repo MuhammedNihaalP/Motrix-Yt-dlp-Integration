@@ -992,6 +992,8 @@
     "unavailable": "Format yang dipilih tidak lagi tersedia. Analisis ulang tautan.",
     "missingDirectory": "Pilih folder unduhan untuk melanjutkan.",
     "hint": "Pilih satu atau beberapa format untuk diunduh.",
+    "resizeTable": "Seret untuk mengubah ukuran. Klik dua kali untuk memulihkan ukuran bawaan.",
+    "rememberSize": "Ingat ukuran tabel",
     "results": "Format tersedia",
     "estimated": "Perkiraan ukuran"
   },

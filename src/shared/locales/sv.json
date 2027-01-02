@@ -1002,6 +1002,8 @@
     "unavailable": "Det valda formatet är inte längre tillgängligt. Analysera länken igen.",
     "missingDirectory": "Välj en hämtningsmapp för att fortsätta.",
     "hint": "Välj ett eller flera format att hämta.",
+    "resizeTable": "Dra för att ändra storlek. Dubbelklicka för att återställa standardstorleken.",
+    "rememberSize": "Kom ihåg tabellstorlek",
     "results": "Tillgängliga format",
     "estimated": "Uppskattad storlek"
   },

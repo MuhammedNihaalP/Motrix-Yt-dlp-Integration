@@ -771,3 +771,98 @@ it('collapses All formats on disable and ignores an older enabled response', asy
   expect(screen.queryByRole('button', { name: 'Next: All formats' })).toBeNull()
   expect(screen.queryByText('(All)')).toBeNull()
 })
+
+it('keeps the format size across tabs and persists it only on request', async () => {
+  const key = 'motrix.media.formatSize.v1'
+  localStorage.removeItem(key)
+  const view = mount()
+  await screen.findByRole('textbox', { name: 'Page URL' })
+  await inspect()
+  const handle = await screen.findByRole('button', { name: /Drag to resize/ })
+  const download = screen.getByRole('button', { name: 'Download now' })
+  expect(download).toBeDisabled()
+  expect(handle).toBeEnabled()
+  expect(handle).toHaveAttribute(
+    'title',
+    'Drag to resize. Double-click to restore the default size.'
+  )
+  expect(handle.parentElement).toBe(download.parentElement)
+  expect(download).not.toContainElement(handle)
+  const panel = screen.getByRole('tabpanel').parentElement!
+  Object.defineProperties(panel, {
+    offsetWidth: { value: 750 },
+    offsetHeight: { value: 340 },
+  })
+  Object.defineProperty(panel.parentElement!, 'clientWidth', { value: 750 })
+  Object.defineProperty(handle, 'setPointerCapture', { value: vi.fn() })
+  fireEvent.pointerDown(handle, {
+    pointerId: 1,
+    button: 0,
+    clientX: 700,
+    clientY: 400,
+  })
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 600, clientY: 360 })
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 450, clientY: 280 })
+  fireEvent.pointerUp(handle, { pointerId: 1 })
+  fireEvent.click(screen.getByText('720p'))
+  expect(download).toBeEnabled()
+  fireEvent.click(handle)
+  expect(submit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('tab', { name: /Audio/ }))
+  expect(screen.getByRole('tabpanel').parentElement).toHaveStyle({
+    width: '500px',
+    maxHeight: '220px',
+  })
+  expect(localStorage.getItem(key)).toBeNull()
+  const remember = () =>
+    screen.getByRole('switch', { name: 'Remember Table size' })
+  fireEvent.click(remember())
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+    width: 500,
+    height: 220,
+  })
+  view.unmount()
+  mount()
+  await screen.findByRole('button', { name: /Drag to resize/ })
+  expect(remember()).toBeChecked()
+  expect(screen.getByRole('tabpanel').parentElement).toHaveStyle({
+    width: '500px',
+    maxHeight: '220px',
+  })
+  fireEvent.click(remember())
+  expect(localStorage.getItem(key)).toBeNull()
+  fireEvent.doubleClick(screen.getByRole('button', { name: /Drag to resize/ }))
+  expect(screen.getByRole('tabpanel').parentElement!.style.width).toBe('')
+  expect(screen.getByRole('tabpanel').parentElement!.style.maxHeight).toBe('')
+})
+
+it('fits the status and buttons when restoring a narrow table without changing its height', async () => {
+  const key = 'motrix.media.formatSize.v1'
+  localStorage.setItem(key, JSON.stringify({ width: 320, height: 175 }))
+  const original = HTMLElement.prototype.getBoundingClientRect
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.matches('footer [aria-live]')) return new DOMRect(0, 0, 185, 20)
+      if (this.previousElementSibling?.matches('footer [aria-live]'))
+        return new DOMRect(0, 0, 280, 32)
+      return original.call(this)
+    })
+  try {
+    mount()
+    await screen.findByRole('textbox', { name: 'Page URL' })
+    await inspect()
+    const handle = await screen.findByRole('button', { name: /Drag to resize/ })
+    const panel = screen.getByRole('tabpanel').parentElement!
+    const footer = handle.closest('footer')!
+    expect(Number.parseFloat(panel.style.width)).toBeGreaterThanOrEqual(465)
+    expect(footer.style.width).toBe(panel.style.width)
+    expect(panel.style.maxHeight).toBe('175px')
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(Number.parseFloat(panel.style.width)).toBeGreaterThanOrEqual(465)
+    expect(panel.style.maxHeight).toBe('175px')
+  } finally {
+    bounds.mockRestore()
+    localStorage.removeItem(key)
+  }
+})

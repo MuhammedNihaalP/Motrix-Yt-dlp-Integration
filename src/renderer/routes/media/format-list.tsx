@@ -25,6 +25,7 @@ import type { MediaFormat } from '@shared/schemas/media-format'
 import type { AppSettings } from '@shared/types/settings'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FormatPanel, type useFormatSize } from './format-panel'
 import { type FormatView, formatRows, nextFormatView } from './format-views'
 import { useMediaPage } from './store'
 
@@ -84,8 +85,8 @@ function FormatRows({
   const busy = useMediaPage((s) => s.submitting)
   const video = kind === 'video'
   return (
-    <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-lg border">
-      <ScrollAreaViewport className="overscroll-contain [scroll-padding-top:2.5rem]">
+    <ScrollArea className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border">
+      <ScrollAreaViewport className="h-auto min-h-0 flex-auto overscroll-contain [scroll-padding-top:2.5rem]">
         <ScrollAreaContent style={{ minWidth: '100%' }}>
           <div
             className={cn(
@@ -226,7 +227,11 @@ function FormatRows({
 export function FormatList({
   formats,
   notice,
+  layout,
+  actions,
 }: {
+  layout: ReturnType<typeof useFormatSize>
+  actions: (handle: ReactNode) => ReactNode
   formats: MediaFormat[]
   notice?: ReactNode
 }) {
@@ -370,19 +375,21 @@ export function FormatList({
         </div>
         <div className="ms-auto">{notice}</div>
       </div>
-      {sections.map(({ id, rows }) => (
-        <TabsContent
-          key={id}
-          value={id}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
-        >
-          <FormatRows
-            kind={id}
-            rows={rows}
-            formatSwitch={id === activeTab ? formatSwitch : null}
-          />
-        </TabsContent>
-      ))}
+      <FormatPanel actions={actions} layout={layout}>
+        {sections.map(({ id, rows }) => (
+          <TabsContent
+            key={id}
+            value={id}
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            <FormatRows
+              kind={id}
+              rows={rows}
+              formatSwitch={id === activeTab ? formatSwitch : null}
+            />
+          </TabsContent>
+        ))}
+      </FormatPanel>
     </Tabs>
   )
 }

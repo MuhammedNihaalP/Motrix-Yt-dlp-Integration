@@ -992,6 +992,8 @@
     "unavailable": "所選格式已失效，請重新解析連結。",
     "missingDirectory": "請選擇下載資料夾。",
     "hint": "選擇一或多種格式下載。",
+    "resizeTable": "拖曳以調整大小。按兩下還原預設大小。",
+    "rememberSize": "記住表格大小",
     "results": "可用格式",
     "estimated": "預估大小"
   },

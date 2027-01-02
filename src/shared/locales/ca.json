@@ -2751,6 +2751,8 @@
     "unavailable": "El format seleccionat ja no està disponible. Torna a analitzar l’enllaç.",
     "missingDirectory": "Tria una carpeta de baixada per continuar.",
     "hint": "Tria un o més formats per baixar.",
+    "resizeTable": "Arrossega per canviar la mida. Fes doble clic per restaurar la mida per defecte.",
+    "rememberSize": "Recorda la mida de la taula",
     "results": "Formats disponibles",
     "estimated": "Mida estimada"
   },

@@ -2733,6 +2733,8 @@
     "unavailable": "Det valgte formatet er ikke lenger tilgjengelig. Analyser lenken på nytt.",
     "missingDirectory": "Velg en nedlastingsmappe for å fortsette.",
     "hint": "Velg ett eller flere formater du vil laste ned.",
+    "resizeTable": "Dra for å endre størrelse. Dobbeltklikk for å gjenopprette standardstørrelsen.",
+    "rememberSize": "Husk tabellstørrelse",
     "results": "Tilgjengelige formater",
     "estimated": "Anslått størrelse"
   },

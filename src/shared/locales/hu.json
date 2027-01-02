@@ -1002,6 +1002,8 @@
     "unavailable": "A kijelölt formátum már nem érhető el. Elemezd újra a hivatkozást.",
     "missingDirectory": "A folytatáshoz válassz letöltési mappát.",
     "hint": "Válassz egy vagy több letöltendő formátumot.",
+    "resizeTable": "Húzással méretezheti át. Dupla kattintással visszaállíthatja az alapértelmezett méretet.",
+    "rememberSize": "Táblázat méretének megjegyzése",
     "results": "Elérhető formátumok",
     "estimated": "Becsült méret"
   },

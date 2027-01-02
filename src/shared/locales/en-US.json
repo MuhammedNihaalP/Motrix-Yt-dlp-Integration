@@ -1002,6 +1002,8 @@
     "unavailable": "The selected format is no longer available. Analyze the link again.",
     "missingDirectory": "Choose a download folder to continue.",
     "hint": "Choose one or more formats to download.",
+    "resizeTable": "Drag to resize. Double-click to restore the default size.",
+    "rememberSize": "Remember Table size",
     "results": "Available formats",
     "estimated": "Estimated size"
   },

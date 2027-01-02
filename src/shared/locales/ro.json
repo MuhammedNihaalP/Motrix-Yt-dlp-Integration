@@ -2751,6 +2751,8 @@
     "unavailable": "Formatul selectat nu mai este disponibil. Analizează din nou linkul.",
     "missingDirectory": "Alege un dosar de descărcare pentru a continua.",
     "hint": "Alege unul sau mai multe formate de descărcat.",
+    "resizeTable": "Trage pentru a redimensiona. Fă dublu clic pentru a restabili dimensiunea implicită.",
+    "rememberSize": "Reține dimensiunea tabelului",
     "results": "Formate disponibile",
     "estimated": "Dimensiune estimată"
   },

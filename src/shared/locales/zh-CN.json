@@ -992,6 +992,8 @@
     "unavailable": "所选格式已失效，请重新解析链接。",
     "missingDirectory": "请选择下载目录。",
     "hint": "选择一个或多个格式下载。",
+    "resizeTable": "拖动以调整大小。双击恢复默认大小。",
+    "rememberSize": "记住表格大小",
     "results": "可用格式",
     "estimated": "预估大小"
   },

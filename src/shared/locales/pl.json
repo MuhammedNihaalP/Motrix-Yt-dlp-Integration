@@ -1022,6 +1022,8 @@
     "unavailable": "Wybrany format nie jest już dostępny. Ponownie przeanalizuj link.",
     "missingDirectory": "Wybierz folder pobierania, aby kontynuować.",
     "hint": "Wybierz co najmniej jeden format do pobrania.",
+    "resizeTable": "Przeciągnij, aby zmienić rozmiar. Kliknij dwukrotnie, aby przywrócić domyślny rozmiar.",
+    "rememberSize": "Zapamiętaj rozmiar tabeli",
     "results": "Dostępne formaty",
     "estimated": "Szacowany rozmiar"
   },

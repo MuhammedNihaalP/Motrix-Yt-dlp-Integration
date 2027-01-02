@@ -992,6 +992,8 @@
     "unavailable": "Định dạng đã chọn không còn khả dụng. Hãy phân tích lại liên kết.",
     "missingDirectory": "Chọn thư mục tải xuống để tiếp tục.",
     "hint": "Chọn một hoặc nhiều định dạng để tải xuống.",
+    "resizeTable": "Kéo để đổi kích thước. Nhấp đúp để khôi phục kích thước mặc định.",
+    "rememberSize": "Ghi nhớ kích thước bảng",
     "results": "Định dạng có sẵn",
     "estimated": "Kích thước ước tính"
   },

@@ -2733,6 +2733,8 @@
     "unavailable": "De gekozen indeling is niet meer beschikbaar. Analyseer de link opnieuw.",
     "missingDirectory": "Kies een downloadmap om door te gaan.",
     "hint": "Kies een of meer indelingen om te downloaden.",
+    "resizeTable": "Sleep om de grootte te wijzigen. Dubbelklik om de standaardgrootte te herstellen.",
+    "rememberSize": "Tabelgrootte onthouden",
     "results": "Beschikbare indelingen",
     "estimated": "Geschatte grootte"
   },

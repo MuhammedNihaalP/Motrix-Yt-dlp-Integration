@@ -2751,6 +2751,8 @@
     "unavailable": "Le format sélectionné n’est plus disponible. Analysez à nouveau le lien.",
     "missingDirectory": "Choisissez un dossier de téléchargement pour continuer.",
     "hint": "Choisissez un ou plusieurs formats à télécharger.",
+    "resizeTable": "Faites glisser pour redimensionner. Double-cliquez pour rétablir la taille par défaut.",
+    "rememberSize": "Mémoriser la taille du tableau",
     "results": "Formats disponibles",
     "estimated": "Taille estimée"
   },

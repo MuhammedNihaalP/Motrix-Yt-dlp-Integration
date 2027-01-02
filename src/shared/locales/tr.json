@@ -1002,6 +1002,8 @@
     "unavailable": "Seçilen biçim artık kullanılamıyor. Bağlantıyı tekrar inceleyin.",
     "missingDirectory": "Devam etmek için bir indirme klasörü seçin.",
     "hint": "İndirmek için bir veya birden fazla biçim seçin.",
+    "resizeTable": "Boyutlandırmak için sürükleyin. Varsayılan boyuta dönmek için çift tıklayın.",
+    "rememberSize": "Tablo boyutunu hatırla",
     "results": "Kullanılabilir biçimler",
     "estimated": "Tahmini boyut"
   },

@@ -32,11 +32,18 @@ import { usePlatformServices } from '@renderer/platform/services'
 import { Queries } from '@shared/protocol/queries'
 import type { MediaBatch } from '@shared/schemas/add-task'
 import type { MediaCatalog } from '@shared/schemas/media-selection'
-import { type DragEvent, useEffect, useRef, useState } from 'react'
+import {
+  type DragEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { FormatList } from './format-list'
+import { useFormatSize } from './format-panel'
 import { MediaDropPrompt } from './media-drop-prompt'
 import { inspectMedia, resetMediaPage, useMediaPage } from './store'
 import {
@@ -290,7 +297,13 @@ function MediaSummary({
   )
 }
 
-function MediaActions({ available }: { available: MediaBatch['formats'] }) {
+function MediaActions({
+  available,
+  handle,
+}: {
+  available: MediaBatch['formats']
+  handle: ReactNode
+}) {
   const { t } = useTranslation()
   const { formatBytes } = useByteFormat()
   const navigate = useNavigate()
@@ -372,10 +385,10 @@ function MediaActions({ available }: { available: MediaBatch['formats'] }) {
     }
   }
   return (
-    <div className="-mx-2 flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 sm:mx-0">
+    <>
       <span
         aria-live="polite"
-        className="min-w-0 text-xs text-muted-foreground tabular-nums"
+        className="max-w-[100cqw] shrink-0 text-xs text-muted-foreground tabular-nums"
       >
         {formats.length
           ? t('mediaDownloads.selected', { total: formats.length })
@@ -388,7 +401,7 @@ function MediaActions({ available }: { available: MediaBatch['formats'] }) {
           </span>
         )}
       </span>
-      <div className="ms-auto flex flex-wrap justify-end gap-2">
+      <div className="ms-auto flex max-w-[100cqw] shrink-0 flex-wrap justify-end gap-2">
         <Button
           variant="outline"
           size="sm"
@@ -397,17 +410,26 @@ function MediaActions({ available }: { available: MediaBatch['formats'] }) {
         >
           {t('mediaDownloads.downloadTo')}
         </Button>
-        <Button size="sm" disabled={disabled} onClick={() => void send(false)}>
-          {submitting && <Spinner />}
-          {t('mediaDownloads.downloadNow')}
-        </Button>
+        <div className="relative flex shrink-0">
+          <Button
+            size="sm"
+            className="peer pe-6"
+            disabled={disabled}
+            onClick={() => void send(false)}
+          >
+            {submitting && <Spinner />}
+            {t('mediaDownloads.downloadNow')}
+          </Button>
+          {handle}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 
 export function MediaParsePage() {
   const { t } = useTranslation()
+  const layout = useFormatSize()
   const tool = useVideoToolStatus(true, true)
   const ffmpeg = useFfmpegStatus()
   const { previewId, url, catalog, error, submitting } = useMediaPage()
@@ -485,9 +507,7 @@ export function MediaParsePage() {
         </Link>
       }
       footer={
-        ready && formats?.length ? (
-          <MediaActions available={formats} />
-        ) : showToolNotice ? (
+        !formats?.length && showToolNotice ? (
           <FfmpegNotice status={ffmpeg.status} recheck={recheck} />
         ) : undefined
       }
@@ -543,6 +563,10 @@ export function MediaParsePage() {
                 />
                 {formats.length > 0 ? (
                   <FormatList
+                    layout={layout}
+                    actions={(handle) => (
+                      <MediaActions available={formats} handle={handle} />
+                    )}
                     formats={formats}
                     notice={
                       <FfmpegNotice
