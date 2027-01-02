@@ -76,6 +76,7 @@ it.each([false, true])(
         taskProxy: proxy,
         header: [`referer: ${page}`],
         connections: 1,
+        queueFirst: true,
       })
     )
     expect(f.engine.removeDownloadResult).toHaveBeenCalledWith('gid')

@@ -22,7 +22,8 @@ interface Aria2Event {
 interface Aria2Rpc {
   addUri(
     uris: string[],
-    options: Record<string, string | string[]>
+    options: Record<string, string | string[]>,
+    position?: number
   ): Promise<string>
   // aria2 returns transfer counters as strings. Request just those fields.
   tellStatus(
@@ -213,7 +214,11 @@ export class Aria2SegmentClient implements SegmentAria2 {
       }
       this.active.set(requested, undefined)
       this.submitting.set(requested, null)
-      const gid = await this.rpc.addUri(uris, { ...options, gid: requested })
+      const gid = await this.rpc.addUri(
+        uris,
+        { ...options, gid: requested },
+        opts.queueFirst ? 0 : undefined
+      )
       if (gid !== requested) this.active.delete(requested)
       this.active.set(gid, reservation)
       const early = this.submitting.get(requested)

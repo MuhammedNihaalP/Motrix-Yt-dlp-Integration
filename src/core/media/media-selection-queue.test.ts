@@ -865,6 +865,45 @@ describe('host-owned media selection', () => {
     expect(name.endsWith('.en.vtt')).toBe(true)
     expect(f.deps.create).not.toHaveBeenCalled()
   })
+  it('gives a prepared caption a slot ahead of waiting video inspections', async () => {
+    const f = fixture(false),
+      q = f.start(),
+      previewId = randomUUID()
+    const url = 'https://youtu.be/test'
+    await q.preview({ action: 'inspect', id: previewId, url, explicit: true })
+    f.deps.tool.inspect.mockImplementation(
+      (_url, _proxy, signal) =>
+        new Promise((_, reject) => {
+          if (signal.aborted) reject(signal.reason)
+          else
+            signal.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            })
+        })
+    )
+    const ids = Array.from({ length: 4 }, () => randomUUID())
+    await q.handle({
+      action: 'prepare',
+      requests: ids.map((requestId) => ({
+        type: 'http',
+        requestId,
+        uris: [url],
+        saveDir: dir,
+        parseAsVideo: true,
+      })),
+      options: {
+        [ids[3]]: {
+          previewId,
+          mode: 'download',
+          subtitleOnly: true,
+          choice: { height: null, subtitles: ['manual:en'] },
+        },
+      },
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(f.deps.downloadSubtitle).toHaveBeenCalledOnce()
+    expect(f.deps.create).not.toHaveBeenCalled()
+  })
   it('discards one running caption without cancelling its video', async () => {
     const f = fixture(false, TaskStatus.Downloading),
       q = f.start(),

@@ -479,7 +479,13 @@ export class MediaSelectionQueue {
     )
   }
   private tick() {
-    for (const e of this.entries.values()) {
+    // Once the video name is reserved, prepare short caption transfers before
+    // other waiting media selections. Already running work keeps its slot.
+    const waiting = [...this.entries.values()].sort(
+      (a, b) =>
+        Number(b.phase === 'subtitles') - Number(a.phase === 'subtitles')
+    )
+    for (const e of waiting) {
       if (!this.deps.records.has(e.id)) {
         this.entries.delete(e.id)
         continue

@@ -93,6 +93,7 @@ async function transfer(
     aria2,
     tmpDir,
     stopOnRateLimit: true,
+    queueFirst: true,
   })
   let stopping: Promise<void> | undefined
   const stop = () => {

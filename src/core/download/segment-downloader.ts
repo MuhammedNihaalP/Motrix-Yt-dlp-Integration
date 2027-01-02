@@ -27,6 +27,8 @@ export interface SegmentAria2 {
       streamBytes?: number
       connections?: number
       signal?: AbortSignal
+      /** Prefer the next available slot without interrupting active transfers. */
+      queueFirst?: boolean
       'max-tries'?: number
       'retry-wait'?: number
     }
@@ -174,6 +176,7 @@ export class SegmentDownloader {
   private readonly tmpDir: string
   private readonly concurrency: number
   private readonly stopOnRateLimit: boolean
+  private readonly queueFirst: boolean
 
   /** Maps a live gid → its Job record. */
   private readonly activeJobs = new Map<string, Job>()
@@ -201,12 +204,14 @@ export class SegmentDownloader {
     tmpDir: string
     concurrency?: number
     stopOnRateLimit?: boolean
+    queueFirst?: boolean
     pollScheduler?: PollScheduler
   }) {
     this.aria2 = deps.aria2
     this.tmpDir = deps.tmpDir
     this.concurrency = deps.concurrency ?? 16
     this.stopOnRateLimit = deps.stopOnRateLimit ?? false
+    this.queueFirst = deps.queueFirst ?? false
     this.pollScheduler = deps.pollScheduler ?? realPollScheduler
   }
 
@@ -643,6 +648,7 @@ export class SegmentDownloader {
                 dir: this.tmpDir,
                 out: path.basename(job.outPath),
                 header: partHeaders.length > 0 ? partHeaders : undefined,
+                ...(this.queueFirst ? { queueFirst: true } : {}),
                 'max-tries': this.stopOnRateLimit ? 1 : MAX_TRIES,
                 'retry-wait': RETRY_WAIT,
               })

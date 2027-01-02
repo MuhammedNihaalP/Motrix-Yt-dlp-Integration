@@ -13,6 +13,7 @@ function makeFakeRpc() {
   const addUriCalls: {
     uris: string[]
     options: Record<string, string | string[]>
+    position?: number
   }[] = []
   const forceRemoveCalls: string[] = []
   const removeDownloadResultCalls: string[] = []
@@ -31,8 +32,12 @@ function makeFakeRpc() {
   return {
     rpc: {
       addUri: vi.fn(
-        (uris: string[], options: Record<string, string | string[]>) => {
-          addUriCalls.push({ uris, options })
+        (
+          uris: string[],
+          options: Record<string, string | string[]>,
+          position?: number
+        ) => {
+          addUriCalls.push({ uris, options, position })
           return Promise.resolve('gid-1')
         }
       ),
@@ -233,6 +238,21 @@ describe('Aria2SegmentClient', () => {
     })
   })
 
+  it('places a prioritized transfer at the front while leaving normal segment order unchanged', async () => {
+    const { rpc, addUriCalls } = makeFakeRpc()
+    const client = new Aria2SegmentClient(rpc, rpc)
+    await client.addUri(['https://cdn.test/video'], {
+      dir: '/tmp',
+      out: 'video',
+    })
+    await client.addUri(['https://cdn.test/caption'], {
+      dir: '/tmp',
+      out: 'caption',
+      queueFirst: true,
+    })
+    expect(addUriCalls.map((call) => call.position)).toEqual([undefined, 0])
+    expect(addUriCalls[1].options).not.toHaveProperty('queueFirst')
+  })
   it('keeps a completed gid owned until its durable result is purged', async () => {
     const { rpc, fireComplete } = makeFakeRpc()
     const client = new Aria2SegmentClient(rpc, rpc)
