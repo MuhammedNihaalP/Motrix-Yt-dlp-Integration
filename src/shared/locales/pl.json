@@ -1004,6 +1004,7 @@
     "pasteManually": "Nie udało się odczytać linku. Wklej go bezpośrednio w polu.",
     "placeholder": "Link do filmu lub nagrania",
     "inspect": "Analizuj",
+    "refresh": "Odśwież",
     "analyzing": "Analizowanie…",
     "unsupported": "Nie znaleziono formatów do pobrania.",
     "invalid": "Podaj adres strony HTTP lub HTTPS.",

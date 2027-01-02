@@ -984,6 +984,7 @@
     "pasteManually": "Kunde inte läsa länken. Klistra in den direkt i fältet.",
     "placeholder": "Video- eller ljudlänk",
     "inspect": "Analysera",
+    "refresh": "Uppdatera",
     "analyzing": "Analyserar…",
     "unsupported": "Inga format hittades för hämtning.",
     "invalid": "Ange adressen till en HTTP- eller HTTPS-sida.",

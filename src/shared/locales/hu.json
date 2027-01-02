@@ -984,6 +984,7 @@
     "pasteManually": "A hivatkozás nem olvasható. Illessze be közvetlenül a mezőbe.",
     "placeholder": "Videó- vagy hanghivatkozás",
     "inspect": "Elemzés",
+    "refresh": "Frissítés",
     "analyzing": "Elemzés folyamatban…",
     "unsupported": "Nincs letölthető formátum.",
     "invalid": "Adj meg egy HTTP- vagy HTTPS-címet.",

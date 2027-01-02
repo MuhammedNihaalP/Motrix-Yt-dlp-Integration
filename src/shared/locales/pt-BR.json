@@ -994,6 +994,7 @@
     "pasteManually": "Não foi possível ler o link. Cole-o diretamente no campo.",
     "placeholder": "Link de vídeo ou áudio",
     "inspect": "Analisar",
+    "refresh": "Atualizar",
     "analyzing": "Analisando…",
     "unsupported": "Nenhum formato disponível para download.",
     "invalid": "Insira a URL de uma página HTTP ou HTTPS.",

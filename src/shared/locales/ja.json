@@ -974,6 +974,7 @@
     "pasteManually": "リンクを読み取れません。入力欄に直接貼り付けてください。",
     "placeholder": "動画または音声のリンク",
     "inspect": "解析",
+    "refresh": "更新",
     "analyzing": "解析中…",
     "unsupported": "ダウンロードできる形式が見つかりません。",
     "invalid": "HTTP または HTTPS で始まるページのURLを入力してください。",

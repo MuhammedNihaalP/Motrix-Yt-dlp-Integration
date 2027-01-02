@@ -974,6 +974,7 @@
     "pasteManually": "未能读取链接，请直接粘贴到输入框。",
     "placeholder": "视频或音频链接",
     "inspect": "解析",
+    "refresh": "刷新",
     "analyzing": "解析中…",
     "unsupported": "未找到可下载的格式",
     "invalid": "请输入 HTTP 或 HTTPS 网页链接。",

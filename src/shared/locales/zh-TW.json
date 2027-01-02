@@ -974,6 +974,7 @@
     "pasteManually": "無法讀取連結，請直接貼到輸入欄。",
     "placeholder": "影片或音訊連結",
     "inspect": "解析",
+    "refresh": "重新整理",
     "analyzing": "解析中…",
     "unsupported": "找不到可下載的格式。",
     "invalid": "請輸入 HTTP 或 HTTPS 網頁連結。",

@@ -381,9 +381,13 @@ it('will not submit a stale result or join separate clipboard URLs', async () =>
   fireEvent.change(box, {
     target: { value: 'https://elsewhere.example/watch/b' },
   })
-  expect(screen.queryByText('720p')).toBeNull()
-  expect(screen.queryByText('Download now')).toBeNull()
+  expect(screen.getByText('720p')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Download now' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Download to…' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Download now' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Download to…' }))
   expect(submit).not.toHaveBeenCalled()
+  expect(openAddTaskDialog).not.toHaveBeenCalled()
 })
 it('retries only the chosen audio with its original ID after a lost mixed-batch reply', async () => {
   mount()
@@ -449,6 +453,150 @@ it('keeps analysis and cancellation in the input without losing the link', async
   await act(async () => pending.resolve(catalog))
   expect(screen.queryByText('Movie')).toBeNull()
   expect(screen.getByRole('button', { name: 'Analyze' })).toBeEnabled()
+})
+
+it('offers Refresh for selected media and reruns analysis to clear the selections', async () => {
+  mount()
+  const input = await inspect()
+  const videoRow = await screen.findByText('720p')
+  const button = (name: string) => screen.getByRole('button', { name })
+  expect(button('Analyze')).toBeEnabled()
+  fireEvent.click(videoRow)
+  expect(button('Refresh')).toBeEnabled()
+  fireEvent.click(videoRow)
+  expect(button('Analyze')).toBeEnabled()
+  fireEvent.click(videoRow)
+  await switchFormatTab(/Audio/)
+  fireEvent.click(await screen.findByText('160 kbps'))
+  expect(useMediaPage.getState().selected).toEqual([video.key, audio.key])
+  fireEvent.click(button('Refresh'))
+  await screen.findByText('720p')
+  expect(button('Analyze')).toBeEnabled()
+  expect(useMediaPage.getState().selected).toEqual([])
+  expect(input).toHaveValue(page)
+  expect(submit).not.toHaveBeenCalled()
+  expect(
+    invoke.mock.calls.filter(
+      ([key, payload]) =>
+        key === Commands.MediaPreview &&
+        (payload as { action: string }).action === 'inspect'
+    )
+  ).toHaveLength(2)
+
+  fireEvent.click(screen.getByText('720p'))
+  expect(button('Refresh')).toBeEnabled()
+  fireEvent.change(input, {
+    target: { value: 'https://example.com/watch/edited' },
+  })
+  expect(button('Analyze')).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
+  expect(screen.getByText('720p')).toBeVisible()
+  expect(useMediaPage.getState().selected).toEqual([video.key])
+  expect(button('Download now')).toBeDisabled()
+  fireEvent.change(input, { target: { value: page } })
+  expect(button('Refresh')).toBeEnabled()
+  expect(button('Download now')).toBeEnabled()
+  expect(useMediaPage.getState().selected).toEqual([video.key])
+  expect(
+    invoke.mock.calls.filter(
+      ([key, payload]) =>
+        key === Commands.MediaPreview &&
+        (payload as { action: string }).action === 'inspect'
+    )
+  ).toHaveLength(2)
+})
+
+it('keeps an unselected catalog while editing, restores it without reanalysis, and clears it explicitly', async () => {
+  mount()
+  const input = await inspect()
+  await screen.findByText('720p')
+  const previous = useMediaPage.getState().previewId
+  invoke.mockClear()
+  fireEvent.change(input, { target: { value: `${page}a` } })
+  expect(screen.getByText('Movie')).toBeVisible()
+  expect(screen.getByText('720p')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Analyze' })).toBeEnabled()
+  fireEvent.change(input, { target: { value: '' } })
+  expect(screen.getByText('Movie')).toBeVisible()
+  fireEvent.change(input, { target: { value: page } })
+  expect(screen.getByText('720p')).toBeVisible()
+  expect(useMediaPage.getState().previewId).toBe(previous)
+  expect(
+    invoke.mock.calls.filter(([key]) => key === Commands.MediaPreview)
+  ).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(input).toHaveValue('')
+  expect(screen.queryByText('720p')).toBeNull()
+  expect(invoke).toHaveBeenCalledWith(Commands.MediaPreview, {
+    action: 'cancel',
+    id: previous,
+  })
+})
+
+it('replaces the old catalog only when the edited link is analyzed', async () => {
+  mount()
+  const input = await inspect()
+  fireEvent.click(await screen.findByText('720p'))
+  const next = 'https://example.com/watch/new'
+  fireEvent.change(input, { target: { value: next } })
+  expect(screen.getByText('Movie')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Download now' })).toBeDisabled()
+  const original = invoke.getMockImplementation()!
+  invoke.mockImplementation(async (key, ...args) =>
+    key === Commands.MediaPreview &&
+    (args[0] as { action: string }).action === 'inspect'
+      ? { ...catalog, title: 'New movie' }
+      : original(key, ...args)
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
+  await screen.findByText('New movie')
+  expect(screen.queryByText('Movie')).toBeNull()
+  expect(useMediaPage.getState().selected).toEqual([])
+  expect(useMediaPage.getState().url).toBe(next)
+  fireEvent.click(screen.getByText('720p'))
+  fireEvent.click(screen.getByRole('button', { name: 'Download now' }))
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce())
+  expect(submit.mock.calls[0][0].requests[0]).toMatchObject({
+    uris: [next],
+    mediaFormatKey: video.key,
+  })
+})
+
+it('offers Refresh for subtitle-only selections and clears them on reanalysis', async () => {
+  const subtitle = {
+    key: 'manual:en',
+    language: 'en',
+    name: 'English',
+    automatic: false,
+    ext: 'vtt',
+  }
+  const original = invoke.getMockImplementation()!
+  invoke.mockImplementation(async (key, ...args) =>
+    key === Commands.MediaPreview &&
+    (args[0] as { action: string }).action === 'inspect'
+      ? { ...catalog, subtitles: [subtitle] }
+      : original(key, ...args)
+  )
+  mount()
+  await inspect()
+  await screen.findByText('720p')
+  fireEvent.click(screen.getByTestId('media-subtitle-select'))
+  fireEvent.click(await screen.findByRole('option', { name: /English/ }))
+  fireEvent.keyDown(screen.getByLabelText('Find a language'), { key: 'Escape' })
+  expect(useMediaPage.getState().selected).toEqual([])
+  expect(useMediaPage.getState().subtitles).toEqual([subtitle.key])
+  const input = screen.getByRole('textbox', { name: 'Page URL' })
+  fireEvent.change(input, { target: { value: `${page}a` } })
+  expect(screen.getByRole('button', { name: 'Analyze' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Download now' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Download to…' })).toBeDisabled()
+  fireEvent.change(input, { target: { value: page } })
+  expect(screen.getByRole('button', { name: 'Download now' })).toBeEnabled()
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }))
+  await screen.findByText('720p')
+  expect(screen.getByRole('button', { name: 'Analyze' })).toBeEnabled()
+  expect(useMediaPage.getState().subtitles).toEqual([])
+  expect(submit).not.toHaveBeenCalled()
 })
 
 it('ignores a late response when a newer link has replaced the page', async () => {

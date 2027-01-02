@@ -984,6 +984,7 @@
     "pasteManually": "Couldn’t read a link. Paste it directly into the field.",
     "placeholder": "Video or audio link",
     "inspect": "Analyze",
+    "refresh": "Refresh",
     "analyzing": "Analyzing…",
     "unsupported": "No downloadable formats found.",
     "invalid": "Enter an HTTP or HTTPS page URL.",

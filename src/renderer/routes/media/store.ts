@@ -19,6 +19,7 @@ import type { FormatView } from './format-views'
 
 interface MediaState {
   input: string
+  analyzedInput?: string
   replay?: MediaReopen
   autoInspect?: boolean
   reselect?: boolean
@@ -55,6 +56,13 @@ function initial(input = ''): MediaState {
 
 // Keep a single draft across navigation. Never persist the URL or cover.
 export const useMediaPage = create<MediaState>(() => initial())
+
+/** The loaded catalog belongs to the input captured when analysis began. */
+export function matchesAnalyzedInput(
+  state: Pick<MediaState, 'input' | 'analyzedInput' | 'catalog'>
+): boolean {
+  return !!state.catalog && state.input.trim() === state.analyzedInput
+}
 
 export function resetMediaPage(input = '') {
   const { previewId } = useMediaPage.getState()
@@ -141,6 +149,7 @@ export async function inspectMedia() {
           ) ?? [])
         : []
     useMediaPage.setState({
+      analyzedInput: input,
       catalog,
       views: { video: 'recommended', audio: 'recommended' },
       selected: match ? [match.key] : [],

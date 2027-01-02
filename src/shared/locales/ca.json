@@ -2733,6 +2733,7 @@
     "pasteManually": "No s’ha pogut llegir l’enllaç. Enganxa’l al camp.",
     "placeholder": "Enllaç de vídeo o àudio",
     "inspect": "Analitza",
+    "refresh": "Actualitzar",
     "analyzing": "S’està analitzant…",
     "unsupported": "No s’ha trobat cap format per baixar.",
     "invalid": "Introdueix l’URL d’una pàgina HTTP o HTTPS.",

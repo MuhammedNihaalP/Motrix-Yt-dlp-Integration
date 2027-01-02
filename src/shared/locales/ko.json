@@ -974,6 +974,7 @@
     "pasteManually": "링크를 읽을 수 없습니다. 입력란에 직접 붙여넣으세요.",
     "placeholder": "동영상 또는 오디오 링크",
     "inspect": "분석",
+    "refresh": "새로고침",
     "analyzing": "분석 중…",
     "unsupported": "다운로드할 수 있는 형식이 없습니다.",
     "invalid": "HTTP 또는 HTTPS 페이지 URL을 입력하세요.",

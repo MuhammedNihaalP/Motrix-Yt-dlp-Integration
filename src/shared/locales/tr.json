@@ -984,6 +984,7 @@
     "pasteManually": "Bağlantı okunamadı. Doğrudan alana yapıştırın.",
     "placeholder": "Video veya ses bağlantısı",
     "inspect": "İncele",
+    "refresh": "Yenile",
     "analyzing": "İnceleniyor…",
     "unsupported": "İndirilebilir biçim bulunamadı.",
     "invalid": "HTTP veya HTTPS ile başlayan bir sayfa adresi girin.",

@@ -45,7 +45,12 @@ import { v7 as uuidv7 } from 'uuid'
 import { FormatList } from './format-list'
 import { useFormatSize } from './format-panel'
 import { MediaDropPrompt } from './media-drop-prompt'
-import { inspectMedia, resetMediaPage, useMediaPage } from './store'
+import {
+  inspectMedia,
+  matchesAnalyzedInput,
+  resetMediaPage,
+  useMediaPage,
+} from './store'
 import {
   ExtractorNotice,
   FfmpegNotice,
@@ -56,18 +61,29 @@ import {
 
 const unsupportedToast = 'media-unsupported-page'
 
-function editInput(next = '') {
+function replaceInput(next = '') {
   toast.close(unsupportedToast)
   resetMediaPage(next)
+}
+
+function editInput(next: string) {
+  // Preserve a completed draft while the user types. Edits during an
+  // unfinished inspection still cancel the old preview.
+  if (useMediaPage.getState().catalog) {
+    toast.close(unsupportedToast)
+    useMediaPage.setState({ input: next, error: undefined })
+  } else {
+    replaceInput(next)
+  }
 }
 
 function fillLink(text: string) {
   const link = text.trim()
   if (/[\r\n]/.test(link)) {
-    editInput()
+    replaceInput()
     useMediaPage.setState({ error: 'invalid' })
   } else {
-    editInput(link)
+    replaceInput(link)
   }
 }
 
@@ -82,10 +98,14 @@ function isLinkDrag(event: DragEvent) {
 function PageSource({ dragging }: { dragging: boolean }) {
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const { input, catalog, previewId, submitting, error } = useMediaPage()
+  const { input, catalog, previewId, submitting, error, selected, subtitles } =
+    useMediaPage()
   const platform = usePlatformServices()
   const compact = useCompactHeader()
   const analyzing = !!previewId && !catalog
+  const currentInput = useMediaPage(matchesAnalyzedInput)
+  const hasSelections =
+    currentInput && (selected.length > 0 || subtitles.length > 0)
   const retry =
     error &&
     [
@@ -175,20 +195,20 @@ function PageSource({ dragging }: { dragging: boolean }) {
           onPaste={(e) => {
             if (/[\r\n]/.test(e.clipboardData.getData('text').trim())) {
               e.preventDefault()
-              editInput()
+              replaceInput()
               useMediaPage.setState({ error: 'invalid' })
             }
           }}
           onChange={(e) => editInput(e.target.value)}
         />
         <InputGroupAddon align="inline-end">
-          {input && !analyzing && (
+          {(input || catalog) && !analyzing && (
             <InputGroupButton
               disabled={submitting}
               size="icon-xs"
               aria-label={t('common.clearSearch')}
               onClick={() => {
-                editInput()
+                replaceInput()
                 ref.current?.focus()
               }}
             >
@@ -217,10 +237,16 @@ function PageSource({ dragging }: { dragging: boolean }) {
             <InputGroupButton
               key="analyze"
               type="submit"
-              variant={catalog ? 'secondary' : 'default'}
+              variant={currentInput ? 'secondary' : 'default'}
               disabled={submitting}
             >
-              {t(retry ? 'common.retry' : 'mediaDownloads.inspect')}
+              {t(
+                retry
+                  ? 'common.retry'
+                  : hasSelections
+                    ? 'mediaDownloads.refresh'
+                    : 'mediaDownloads.inspect'
+              )}
             </InputGroupButton>
           ) : (
             <InputGroupButton
@@ -315,14 +341,18 @@ function MediaActions({
       : 0
   const subtitleOnly = formats.length === 0 && subtitles.length > 0
   const count = formats.length || subtitles.length
-  const disabled = count === 0 || submitting
+  const currentInput = useMediaPage(matchesAnalyzedInput)
+  const disabled = count === 0 || submitting || !currentInput
   const send = async (confirm: boolean) => {
+    const state = useMediaPage.getState()
     if (
       !catalog ||
       !previewId ||
       !url ||
       disabled ||
-      useMediaPage.getState().submitting
+      state.submitting ||
+      state.previewId !== previewId ||
+      !matchesAnalyzedInput(state)
     )
       return
     const batch: MediaBatch = {

@@ -2733,6 +2733,7 @@
     "pasteManually": "Impossible de lire le lien. Collez-le directement dans le champ.",
     "placeholder": "Lien vidéo ou audio",
     "inspect": "Analyser",
+    "refresh": "Actualiser",
     "analyzing": "Analyse en cours…",
     "unsupported": "Aucun format téléchargeable trouvé.",
     "invalid": "Saisissez l’URL d’une page HTTP ou HTTPS.",

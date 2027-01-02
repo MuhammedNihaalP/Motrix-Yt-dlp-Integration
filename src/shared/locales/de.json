@@ -984,6 +984,7 @@
     "pasteManually": "Link konnte nicht gelesen werden. Bitte direkt ins Feld einfügen.",
     "placeholder": "Video- oder Audiolink",
     "inspect": "Analysieren",
+    "refresh": "Aktualisieren",
     "analyzing": "Analyse läuft…",
     "unsupported": "Keine Formate zum Herunterladen gefunden.",
     "invalid": "Gib die HTTP- oder HTTPS-URL einer Seite ein.",

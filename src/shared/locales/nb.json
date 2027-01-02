@@ -2715,6 +2715,7 @@
     "pasteManually": "Kunne ikke lese lenken. Lim den rett inn i feltet.",
     "placeholder": "Video- eller lydlenke",
     "inspect": "Analyser",
+    "refresh": "Oppdater",
     "analyzing": "Analyserer…",
     "unsupported": "Fant ingen formater som kan lastes ned.",
     "invalid": "Skriv inn adressen til en HTTP- eller HTTPS-side.",
